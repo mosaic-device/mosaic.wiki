@@ -8,4 +8,4 @@ Welcome to the **Mosaic** wiki! Mosaic is an embedded developer dashboard: an ES
 
 ## Links
 - [Repository](https://github.com/mosaic-device/mosaic)
-- [Project board](#) (# coming soon)
+- [Project board](https://github.com/orgs/mosaic-device/projects/)
