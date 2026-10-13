@@ -5,6 +5,7 @@ Welcome to the **Mosaic** wiki! Mosaic is an embedded developer dashboard: an ES
 
 ## Research
 - [[Research on external service integration Platforms|Research on N8n, Home Assistant, Activepieces]]: what we're borrowing for the integration layer
+- [[Backend Architecture & Webhooks|Backend Architecture & Webhooks]]: info on the overall backend design
 
 ## Links
 - [Repository](https://github.com/mosaic-device/mosaic)
