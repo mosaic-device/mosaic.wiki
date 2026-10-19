@@ -60,7 +60,7 @@ Setup logs the owner straight in, so there's no second login step right after cr
 ### `POST /api/auth/login`
 
 ```json
-{ "username": "bridger", "password": "correct horse battery" }
+{ "username": "bridger", "password": "password123" }
 ```
 
 | Result | Status | Body |
