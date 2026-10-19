@@ -8,7 +8,7 @@ Welcome to the **Mosaic** wiki! Mosaic is an embedded developer dashboard: an ES
 - [[Backend Architecture & Webhooks|Backend Architecture & Webhooks]]: info on the overall backend design
 
 ## Contracts
-- [[Admin API Contract]]: draft for #71, the admin app and backend API, errors and sessions
+- [[Admin API Contract]]: #71, the admin app and backend API, errors and sessions (decided 2026-10-19)
 
 ## Links
 - [Repository](https://github.com/mosaic-device/mosaic)
