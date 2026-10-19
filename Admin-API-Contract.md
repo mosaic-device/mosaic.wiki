@@ -1,4 +1,4 @@
-> **Status: draft for discussion** between the backend owner (Dylan) and the admin app owner (Bridger). Once we agree, the final version gets committed to the repo (#71 requires it there, likely `docs/admin-api.md`) and linked from #62, #63 and #65. This page is where we argue about it first.
+> **Status: draft for discussion** between the backend owner (Dylan) and the admin app owner (Bridger). Once we agree, the final version gets committed to the repo (#71 requires it there, likely `docs/admin-api.md`) and linked from #62, #63 and #65. 
 
 Covers everything #71 asks for: how the admin app reaches the API in dev and prod, the M1 endpoints, one error format, and the session rules. Device pairing (#57, #59) and integrations are out of scope.
 
