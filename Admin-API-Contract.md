@@ -45,7 +45,7 @@ All JSON is **camelCase**. All request bodies are `application/json`.
 ### `POST /api/setup`
 
 ```json
-{ "username": "bridger", "password": "correct horse battery", "setupCode": "K7QF-2M9X" }
+{ "username": "bridger", "password": "password123", "setupCode": "K7QF-2M9X" }
 ```
 
 | Result | Status | Body |
