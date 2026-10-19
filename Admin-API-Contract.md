@@ -84,9 +84,6 @@ No body. Always `204 No Content`, even with no session or an already-expired one
 
 `401` with `unauthenticated` when the cookie is missing, malformed, expired, or was logged out.
 
-**Decide:** paths and shapes. Open questions:
-- Keep `username`, or go password-only for a single owner? (Proposal: keep it. It matches #62's "without revealing which field failed" and doesn't box us in.)
-- Merge `GET /api/setup` into `GET /api/auth/session` (one call on app start instead of two)? Proposal: keep them separate. They answer different questions and it's one extra tiny request.
 
 ---
 
