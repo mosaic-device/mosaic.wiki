@@ -1,13 +1,3 @@
-> **Status: decided 2026-10-19.** This page is the admin/backend API contract for #71. It lives here on the wiki, and changes are agreed between the backend owner (Dylan) and the admin app owner (Bridger) before either side builds them.
->
-> **Reviewed:** admin app owner ✅ · backend owner ☐
->
-> Implements against this: #62 (setup and login API), #63 (protected routes), #65 (admin API client), #66 (setup and login screens), #67 (session handling).
-
-Covers what #71 asks for: how the admin app reaches the API in dev and prod; the first-run, login, logout and current-session endpoints; one error format; and the session, cookie, CSRF and transport rules. Device pairing (#57, #59) and integrations are out of scope.
-
----
-
 ## 1. API access
 
 **Same origin, always. No CORS.**
