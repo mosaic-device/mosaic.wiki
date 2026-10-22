@@ -59,11 +59,17 @@ Setup logs the owner straight in, so there's no second login step. Once an admin
 
 **Order of checks.** The first failing check decides the response:
 
-1. Origin and content type (section 4): `403 forbidden_origin`, then `415`.
-2. An admin already exists: `409 setup_already_completed`.
-3. Field rules, all fields at once, including a missing `setupCode`: `400 validation_failed`.
-4. Setup code: `403 invalid_setup_code` for any code that is present but wrong.
-5. Create the admin: `201`. If a concurrent request created the admin first, `409 setup_already_completed`.
+1. Origin (section 4): `403 forbidden_origin`.
+2. Attempts per client (section 4): `429 too_many_requests`.
+3. Content type: `415`.
+4. An admin already exists: `409 setup_already_completed`. The body is not read.
+5. Body over 4 KB: `413` (section 3).
+6. Field rules, all fields at once, including a missing `setupCode`: `400 validation_failed`.
+7. Setup code: `403 invalid_setup_code` for any code that is present but wrong.
+8. All password-check slots busy (section 4): `429 too_many_requests`.
+9. Create the admin: `201`. If a concurrent request created the admin first, `409 setup_already_completed`.
+
+`POST /api/auth/login` follows the same pattern: Origin, attempts, content type, then `409 setup_required` before the body is read, then `413`, `400`, the password-check slot, and `401` or `200`.
 
 Validation comes before the code so the owner sees every field problem in one attempt. The field rules are public, so a `400` reveals nothing; only the code is secret.
 
@@ -144,7 +150,9 @@ ASP.NET may also include a `type` link; clients ignore it.
 | `setup_required` | 409 | Login called before setup |
 | `internal_error` | 500 | Anything unexpected |
 
-**`415 Unsupported Media Type`:** a request body that isn't `application/json` gets ASP.NET's default `415` with an empty body and no `code`. The admin app always sends JSON, so it never needs to handle this.
+**`415 Unsupported Media Type`:** a request body that isn't `application/json`, or JSON in a charset the server can't decode, gets ASP.NET's default `415` with an empty body and no `code`. The admin app always sends JSON, so it never needs to handle this.
+
+**`413 Payload Too Large`:** a setup or login body over 4 KB gets an empty `413` with no `code`. Real requests are well under 1 KB, so the admin app never needs to handle this. A body that hasn't fully arrived within 10 seconds (`Auth:RateLimits:BodyReadTimeoutSeconds`) gets no response; the server closes the connection.
 
 **Nothing sensitive in errors:** `500` responses contain only `internal_error`, `"Something went wrong."` and the `traceId`. No stack traces or exception messages outside Development. `invalid_credentials` never reveals whether the username exists.
 
@@ -202,7 +210,7 @@ No antiforgery tokens are needed on top of these.
 | Password checks running at once, all clients | Half the CPU count, at least 1 | `Auth:RateLimits:ConcurrentPasswordChecks` |
 | Attempts waiting for a check slot | 16 | `Auth:RateLimits:QueuedPasswordChecks` |
 
-Requests rejected by the Origin check don't count. `GET /api/setup` and `POST /api/auth/logout` aren't limited. Behind Tailscale Funnel every request arrives from the proxy's address, so the per-client limit acts as one shared limit.
+A password-check slot is taken only after the request body has been read, so a slow upload never holds one. Requests rejected by the Origin check don't count. `GET /api/setup` and `POST /api/auth/logout` aren't limited. Behind Tailscale Funnel every request arrives from the proxy's address, so the per-client limit acts as one shared limit.
 
 ### Transport
 
@@ -233,6 +241,15 @@ HTTPS end to end from the browser's point of view: Tailscale Funnel provides the
 | Non-JSON request body | ASP.NET's default `415`, empty body, no `code` |
 | Origin check | Exact match against the configured `Auth:PublicOrigin`; missing `Origin` fails; Development also allows `http://localhost:5173` |
 | Rate limits | `429 too_many_requests` with `Retry-After`: 10 attempts per client per minute, plus a cap on concurrent password checks |
+
+## Decisions (2026-10-22)
+
+| Decision | Chosen |
+| --- | --- |
+| Body size | Setup and login bodies over 4 KB get an empty `413`, no `code` |
+| Body read time | A body not received within 10 seconds closes the connection |
+| Early state checks | Setup's `409 setup_already_completed` and login's `409 setup_required` are answered before the body is read |
+| Password-check slots | Taken only around hashing, after the body is read |
 
 ## References
 
