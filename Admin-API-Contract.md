@@ -29,7 +29,7 @@ All JSON is **camelCase**. All request bodies are `application/json`.
 
 | Field | Rule |
 | --- | --- |
-| `username` | Required. 3 to 32 characters: letters, digits, `.`, `_`, `-` |
+| `username` | Required. 3 to 32 characters: letters, digits, `.`, `_`, `-`. Case-insensitive: `Bridger` and `bridger` are the same admin. Stored and returned as entered at setup |
 | `password` | Required. 12 to 128 characters. No composition rules |
 | `setupCode` | Required on `POST /api/setup`. Case-insensitive; the dash is optional |
 
@@ -56,6 +56,16 @@ A broken rule returns `400 validation_failed` with a message under that field in
 | An admin already exists | `409` | `setup_already_completed` |
 
 Setup logs the owner straight in, so there's no second login step. Once an admin exists, this endpoint returns `409` for every request, with or without a code.
+
+**Order of checks.** The first failing check decides the response:
+
+1. Origin and content type (section 4): `403 forbidden_origin`, then `415`.
+2. An admin already exists: `409 setup_already_completed`.
+3. Field rules, all fields at once, including a missing `setupCode`: `400 validation_failed`.
+4. Setup code: `403 invalid_setup_code` for any code that is present but wrong.
+5. Create the admin: `201`. If a concurrent request created the admin first, `409 setup_already_completed`.
+
+Validation comes before the code so the owner sees every field problem in one attempt. The field rules are public, so a `400` reveals nothing; only the code is secret.
 
 **Where the setup code comes from:** when the server starts and no admin exists, it generates a one-time 8-character code (no look-alike characters such as `0`/`O` or `1`/`I`) and writes it to the console and log: `No admin account exists. Setup code: K7QF-2M9X`. If `MOSAIC_SETUP_CODE` is set in the environment (`.env` for Docker), the server uses that value instead. The code lives only in memory, changes on every restart until setup is done, and stops working once an admin exists. It exists because the server is reachable on a public tunnel before anyone owns it: whoever can read the server's console is the owner.
 
@@ -89,7 +99,7 @@ No body. Always `204 No Content`, with or without a valid session, and always cl
 
 ## 3. Error format
 
-Every error response is **RFC 9457 Problem Details** with `Content-Type: application/problem+json`, plus one extra field, `code`.
+Every error response is **RFC 9457 Problem Details** with `Content-Type: application/problem+json`, plus one extra field, `code`. The one exception is `415` below.
 
 ```json
 {
@@ -134,6 +144,8 @@ ASP.NET may also include a `type` link; clients ignore it.
 | `setup_required` | 409 | Login called before setup |
 | `internal_error` | 500 | Anything unexpected |
 
+**`415 Unsupported Media Type`:** a request body that isn't `application/json` gets ASP.NET's default `415` with an empty body and no `code`. The admin app always sends JSON, so it never needs to handle this.
+
 **Nothing sensitive in errors:** `500` responses contain only `internal_error`, `"Something went wrong."` and the `traceId`. No stack traces or exception messages outside Development. `invalid_credentials` never reveals whether the username exists.
 
 A new error case means adding its code to this table first.
@@ -172,8 +184,11 @@ Set-Cookie: mosaic_session=<token>; Path=/; HttpOnly; Secure; SameSite=Strict; M
 Three layers, all required:
 
 1. **`SameSite=Strict`** on the session cookie.
-2. **JSON only:** every state-changing endpoint rejects requests whose `Content-Type` isn't `application/json`. Plain HTML forms on other sites can't send it, and anything that could would need CORS, which is never enabled.
-3. **Origin check** on `POST`, `PUT`, `PATCH` and `DELETE`: the `Origin` header must match the server's own origin, otherwise `403 forbidden_origin`. In Development `http://localhost:5173` is also allowed, because the Vite proxy (`changeOrigin: true`) rewrites `Host` while the browser still sends Vite's origin.
+2. **JSON only:** every state-changing endpoint that takes a body rejects requests whose `Content-Type` isn't `application/json` with `415` (section 3). Plain HTML forms on other sites can't send it, and anything that could would need CORS, which is never enabled.
+3. **Origin check** on `POST`, `PUT`, `PATCH` and `DELETE`: the `Origin` header must exactly match the server's configured public origin, otherwise `403 forbidden_origin`. A missing `Origin` header also fails.
+   - The public origin comes from configuration (`Auth:PublicOrigin`, e.g. `https://<tunnel-host>`), never from the request. Tailscale Funnel forwards plain HTTP, so the request alone would wrongly suggest `http://`.
+   - In Development the public origin is `http://localhost:5000`, and `http://localhost:5173` is also allowed, because the Vite proxy (`changeOrigin: true`) rewrites `Host` while the browser still sends Vite's origin.
+   - Scripts and `curl` must send a matching `Origin` header.
 
 No antiforgery tokens are needed on top of these.
 
@@ -196,6 +211,15 @@ HTTPS end to end from the browser's point of view: Tailscale Funnel provides the
 | CSRF | SameSite + JSON-only + Origin check |
 | Field rules | Username 3 to 32 (letters, digits, `.`, `_`, `-`); password 12 to 128 |
 | First-run claim | Generated setup code logged at startup, `MOSAIC_SETUP_CODE` override |
+
+## Decisions (2026-10-21)
+
+| Decision | Chosen |
+| --- | --- |
+| Username case | Case-insensitive match; stored and returned as entered |
+| `POST /api/setup` check order | Origin/content type, then `409`, then `400`, then `403`, then create |
+| Non-JSON request body | ASP.NET's default `415`, empty body, no `code` |
+| Origin check | Exact match against the configured `Auth:PublicOrigin`; missing `Origin` fails; Development also allows `http://localhost:5173` |
 
 ## References
 
