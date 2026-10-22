@@ -210,7 +210,9 @@ No antiforgery tokens are needed on top of these.
 | Password checks running at once, all clients | Half the CPU count, at least 1 | `Auth:RateLimits:ConcurrentPasswordChecks` |
 | Attempts waiting for a check slot | 16 | `Auth:RateLimits:QueuedPasswordChecks` |
 
-A password-check slot is taken only after the request body has been read, so a slow upload never holds one. Requests rejected by the Origin check don't count. `GET /api/setup` and `POST /api/auth/logout` aren't limited. Behind Tailscale Funnel every request arrives from the proxy's address, so the per-client limit acts as one shared limit.
+A password-check slot is taken only after the request body has been read, so a slow upload never holds one. Requests rejected by the Origin check don't count. `GET /api/setup` and `POST /api/auth/logout` aren't limited.
+
+**Behind Tailscale Funnel**, every request arrives from the proxy, so the server needs the proxy's address in `ForwardedHeaders:KnownProxies` (environment variable `ForwardedHeaders__KnownProxies__0`) to tell clients apart. It then takes the client address from `X-Forwarded-For`, which Funnel sets to the real client and overwrites if the client sent one, but only on requests from a listed proxy. Use `127.0.0.1` when the server runs on the same machine as `tailscaled`, or Docker's bridge gateway (usually `172.17.0.1`) when it runs in a container. Without it, the per-client limit is one limit shared by every client. Nothing is trusted by default, so a directly exposed server ignores `X-Forwarded-For`. The admin app needs no changes.
 
 ### Transport
 
