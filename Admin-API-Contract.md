@@ -192,6 +192,18 @@ Three layers, all required:
 
 No antiforgery tokens are needed on top of these.
 
+### Rate limits
+
+`POST /api/setup` and `POST /api/auth/login` each run a deliberately slow password hash, so two limits protect them. Either one returns `429 too_many_requests` with a `Retry-After` header (whole seconds), and the admin app should wait at least that long before letting the user retry.
+
+| Limit | Default | Setting |
+| --- | --- | --- |
+| Attempts per client, setup and login combined | 10 per minute | `Auth:RateLimits:AttemptsPerMinute` |
+| Password checks running at once, all clients | Half the CPU count, at least 1 | `Auth:RateLimits:ConcurrentPasswordChecks` |
+| Attempts waiting for a check slot | 16 | `Auth:RateLimits:QueuedPasswordChecks` |
+
+Requests rejected by the Origin check don't count. `GET /api/setup` and `POST /api/auth/logout` aren't limited. Behind Tailscale Funnel every request arrives from the proxy's address, so the per-client limit acts as one shared limit.
+
 ### Transport
 
 HTTPS end to end from the browser's point of view: Tailscale Funnel provides the public HTTPS certificate for the demo and staging host. Plain HTTP is only used on `localhost` in Development.
@@ -220,6 +232,7 @@ HTTPS end to end from the browser's point of view: Tailscale Funnel provides the
 | `POST /api/setup` check order | Origin/content type, then `409`, then `400`, then `403`, then create |
 | Non-JSON request body | ASP.NET's default `415`, empty body, no `code` |
 | Origin check | Exact match against the configured `Auth:PublicOrigin`; missing `Origin` fails; Development also allows `http://localhost:5173` |
+| Rate limits | `429 too_many_requests` with `Retry-After`: 10 attempts per client per minute, plus a cap on concurrent password checks |
 
 ## References
 
