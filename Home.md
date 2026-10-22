@@ -10,6 +10,10 @@ Welcome to the **Mosaic** wiki! Mosaic is an embedded developer dashboard: an ES
 ## Contracts
 - [[Admin API Contract]]: issue #71, the admin app and backend API, errors and sessions
 
+## Hardware
+- [[Hardware Wiring and Power]]: parts, pin connections, power plan and pre-PCB checks
+
+
 ## Links
 - [Repository](https://github.com/mosaic-device/mosaic)
 - [Project board](https://github.com/orgs/mosaic-device/projects/)
