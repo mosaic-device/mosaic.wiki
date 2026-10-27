@@ -19,21 +19,21 @@ sequenceDiagram
     participant D as Device
     participant S as Mosaic server
     participant A as Signed-in admin
-    Note over D: Saved settings; Wi-Fi online
+    Note over D: Saved settings, Wi-Fi online
     D->>D: Create and persist a secret if absent for this URL
-    D->>S: Open saved WSS URL; send DeviceConnect
+    D->>S: Open saved WSS URL, send DeviceConnect
     alt Credential is paired
-        S-->>D: Paired; enter connected/home state
+        S-->>D: Paired, enter connected/home state
     else Credential needs an owner claim
-        S-->>D: Pairing pending; code and remaining lifetime
+        S-->>D: Pairing pending, code and remaining lifetime
         D->>D: Show code, server host and pairing instructions
         A->>S: Submit displayed code
-        S->>S: Atomically bind credential to admin; consume code
+        S->>S: Atomically bind credential to admin, consume code
         S-->>A: Claimed device and current online/offline status
         S-->>D: Paired, if still connected
-        D->>D: Show success; enter connected/home state
+        D->>D: Show success, enter connected/home state
     else Request or protocol rejected
-        S-->>D: Rejected; actionable reason
+        S-->>D: Rejected, actionable reason
         D->>D: Show connection/update error
     end
     Note over D,S: After reboot or network loss: reconnect with saved secret
