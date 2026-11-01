@@ -8,7 +8,11 @@ Welcome to the **Mosaic** wiki! Mosaic is an embedded developer dashboard: an ES
 - [[Backend Architecture & Webhooks|Backend Architecture & Webhooks]]: info on the overall backend design
 
 ## Design
-- [[Device Interaction Model]]: issue #56 (draft), screen/state map, touch and dial controls, LED, brightness and sound feedback
+- [[Device Experience Spec]]: issue #56 (draft), the device's screens, controls, lights and sounds
+  - [[State Map]]: boot, setup, idle, notification, detail and settings states and how they connect
+  - [[Input Contract]]: touch and dial behavior per state, focus and unavailable actions
+  - [[Feedback Language]]: status ring, ambient strip, brightness and speaker cues
+  - [[Hardware Constraints]]: screen, dial, LED, light sensor and speaker limits the design works within
 
 ## Contracts
 - [[Admin API Contract]]: issue #71, the admin app and backend API, errors and sessions
