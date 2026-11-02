@@ -49,6 +49,6 @@ Part of the [[Device Experience Spec]] (#56). What the status ring, ambient stri
 | Event | Sound | Setting |
 | --- | --- | --- |
 | Notification popup | Soft chime | On by default; user can turn off in Settings |
-| Pairing succeeds | Confirmation tone (discuss this) | Always |
+| Pairing succeeds | Confirmation tone | Always |
 | Error | None | The screen explains |
 | Everything else | None | |
