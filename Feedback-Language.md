@@ -1,0 +1,20 @@
+# Feedback Language
+
+Part of the [[Device Experience Spec]] (#56). What the status ring, ambient strip and speaker do, and how brightness follows the room.
+ 
+## Rules
+ 
+- **Never flash (FR-12).** Both lights fade smoothly between colors, over about one second.
+- **Never color alone (FR-13).** Every light meaning is also shown on screen as an icon or text.
+- **Interrupt as little as possible.** The lights only change for notifications; setup, pairing and errors are explained on screen.
+
+## The two lights
+ 
+| | Status ring | Ambient strip |
+| --- | --- | --- |
+| Hardware | 8 × WS2812 around the knob | 12 × WS2812 on the back/bottom |
+| Normally | User's chosen color (default **white**) | User's chosen color (default **white**) |
+| During a notification | **Blue** | **Blue** (same as the ring) |
+| Stays blue until | You check Activity | You check Activity |
+| Follows room light | Yes | Yes |
+ 
