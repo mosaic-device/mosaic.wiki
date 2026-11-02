@@ -28,3 +28,13 @@ Part of the [[Device Experience Spec]] (#56). What the status ring, ambient stri
 | New notification, non-urgent, focus mode on | Unchanged  | Unchanged | None |
 | Error | User color | User color | None |
  
+## Colors
+ 
+| Meaning | Color | Note |
+| --- | --- | --- |
+| Notification | Blue | Changed from green, which already means "build passed" on the GitHub board |
+| Strip default | White | User can pick another preset in Settings |
+| Strip presets | User's choice | **Must not include blue**, so a notification always stands out |
+
+
+**Note:** Colors will be able to be configured by the user
