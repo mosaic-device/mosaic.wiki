@@ -17,4 +17,14 @@ Part of the [[Device Experience Spec]] (#56). What the status ring, ambient stri
 | During a notification | **Blue** | **Blue** (same as the ring) |
 | Stays blue until | You check Activity | You check Activity |
 | Follows room light | Yes | Yes |
+
+## Per-state feedback
+ 
+| State | Status ring | Ambient strip | Sound |
+| --- | --- | --- | --- |
+| Idle / Home | User color | User color, follows room light | None |
+| Setup / pairing | User color (may use color for pairing) | User color | Confirmation tone when pairing succeeds |
+| New notification | Fades to blue; stays until Activity is checked | Fades to blue; same duration | Soft chime (on by default; can be turned off) |
+| New notification, non-urgent, focus mode on | Unchanged  | Unchanged | None |
+| Error | User color | User color | None |
  
