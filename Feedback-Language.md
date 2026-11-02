@@ -38,3 +38,9 @@ Part of the [[Device Experience Spec]] (#56). What the status ring, ambient stri
 
 
 **Note:** Colors will be able to be configured by the user
+
+## Ambient brightness
+
+- the **strip** follows the BH1750 light sensor: dimmer in dark room, brighter in daylight.
+- proposed limits (to test on hardware): about 5% minimum, about 60% maximum, with gamma corrections so brightness steps look even. The 60% cap keeps it calm and with the power budget.
+
