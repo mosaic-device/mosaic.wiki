@@ -44,3 +44,11 @@ Part of the [[Device Experience Spec]] (#56). What the status ring, ambient stri
 - the **strip** follows the BH1750 light sensor: dimmer in dark room, brighter in daylight.
 - proposed limits (to test on hardware): about 5% minimum, about 60% maximum, with gamma corrections so brightness steps look even. The 60% cap keeps it calm and with the power budget.
 
+## Sound
+
+| Event | Sound | Setting |
+| --- | --- | --- |
+| Notification popup | Soft chime | On by default; user can turn off in Settings |
+| Pairing succeeds | Confirmation tone | Always |
+| Error | None | The screen explains |
+| Everything else | None | |
