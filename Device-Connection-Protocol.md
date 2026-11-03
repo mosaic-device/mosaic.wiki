@@ -1,0 +1,235 @@
+> **Draft for review — 2026-11-02.** Defines the protocol for [#59](https://github.com/mosaic-device/mosaic/issues/59) on top of the [[Device Connection and Pairing Flow]] (#57). That flow is still a draft, so everything here is proposed until the firmware and backend owners review it. The schema below has not been committed yet; see [section 9](#9-issue-status).
+
+This page says what the device and server send each other to connect, pair and reconnect. It does not repeat why the flow works that way or what the owner sees; those are in #57 and #56.
+
+**Covered here:** connection, pairing outcomes, rejection, version handling and dead-connection detection.
+**Not covered:** notification delivery and confirmation (#102), admin HTTP routes and errors (#101), and integration payloads (M4). `AiSummaryNotification`, `DeviceTelemetry` and the action messages are unchanged.
+
+## 1. Transport
+
+- The device opens its saved `wss://` URL exactly as entered, normally `wss://<host>/ws/device`, after validating the certificate chain and hostname. There is no `ws://` or insecure fallback.
+- Each WebSocket **binary** message holds exactly one protobuf envelope: `DeviceToBackendEnvelope` from the device, `BackendToDeviceEnvelope` from the server. Compression is off.
+- Size limits come from the generated `_size` constants. These stay the same with the additions below:
+
+| Direction | Largest frame | Over the limit |
+| --- | --- | --- |
+| Device → server | 328 bytes | Server closes with `1009` |
+| Server → device | 1,326 bytes | Device closes and reconnects with backoff |
+
+#102 may raise the server → device limit, and this table must change with it.
+
+- The server ignores cookies on this route and rejects any upgrade that has an `Origin` header with `403`. The device sends none, and this stops a web page from using up pending pairing slots.
+
+## 2. Schema changes
+
+Additions to `platform/packages/protocols/events.proto`. No existing field changes. With these additions, `buf lint` passes, `buf breaking` reports nothing against the current file, and `buf generate` produces both bindings.
+
+```proto
+message DeviceConnect {
+  string mac_address = 1 [(nanopb).max_size = 18];
+  string auth_secret = 2 [(nanopb).max_size = 64];
+  uint32 protocol_version = 3; // new
+}
+
+enum ConnectionRejectReason {
+  CONNECTION_REJECT_REASON_UNSPECIFIED = 0;
+  CONNECTION_REJECT_REASON_MALFORMED_REQUEST = 1;
+  CONNECTION_REJECT_REASON_UNSUPPORTED_VERSION = 2;
+  CONNECTION_REJECT_REASON_CREDENTIAL_REVOKED = 3;
+  CONNECTION_REJECT_REASON_SERVER_BUSY = 4;
+}
+
+message PairingPending {
+  string code = 1 [(nanopb).max_size = 9];
+  uint32 expires_in_seconds = 2;
+}
+
+message DevicePaired {}
+
+message ConnectionRejected {
+  ConnectionRejectReason reason = 1;
+}
+
+// DeviceToBackendEnvelope.payload
+DeviceConnect connect = 5;
+
+// BackendToDeviceEnvelope.payload
+PairingPending pairing_pending = 4;
+DevicePaired paired = 5;
+ConnectionRejected rejected = 6;
+```
+
+## 3. Message ordering
+
+```mermaid
+sequenceDiagram
+    participant D as Device
+    participant S as Server
+    D->>S: TLS and WebSocket upgrade
+    D->>S: connect
+    alt Credential is paired
+        S-->>D: paired
+        Note over D,S: Application frames allowed
+    else Credential is unknown
+        S-->>D: pairing_pending (code, seconds left)
+        opt Code expires while connected
+            S-->>D: pairing_pending (new code)
+        end
+        Note over S: Admin claims the code, ownership committed
+        S-->>D: paired
+        Note over D,S: Application frames allowed
+    else Rejected
+        S-->>D: rejected (reason)
+        S-->>D: Close
+    end
+```
+
+1. `connect` is the device's first frame on every connection, for first pairing and every reconnect. The server closes with `1008` if it doesn't arrive within 10 seconds.
+2. The device sends nothing else until it gets a reply. No reply within 10 seconds counts as a failed attempt.
+3. The server replies to `connect` with exactly one of `paired`, `pairing_pending` or `rejected`.
+4. Application frames need `paired` first, in both directions. If the device sends one earlier, or sends a second `connect`, the server answers `rejected` with `MALFORMED_REQUEST`. The device drops any it receives before `paired`.
+5. The server sends `paired` to a waiting device only after ownership is committed. If the device has gone, the claim stands and it learns on reconnect.
+6. If the device reconnects with an unclaimed credential before the code expires, it gets the **same code** and the time left. After a server restart or expiry it gets a new code.
+7. If the admin removes a connected device, the server sends `rejected` with `CREDENTIAL_REVOKED`, then closes.
+8. If a credential connects while it already has a connection, the newer one wins and the server closes the older one. That older socket is usually already dead.
+
+**No separate acknowledgements.** The device doesn't confirm `paired` or `pairing_pending`. Every reconnect re-sends `connect`, and the reply is always the current truth, so a frame lost with its connection is recovered on the next connect. Claim success depends on the saved ownership row, not on reaching the device. `request_id` is for tracing here, not retries.
+
+## 4. Required fields
+
+Proto3 has no required fields, so these rules are enforced by the receiver. An absent field reads as its zero value. A violation in `connect` gets `MALFORMED_REQUEST`.
+
+| Field | Rule |
+| --- | --- |
+| `request_id` | On `connect`: 1–63 ASCII characters, new for each attempt. The direct reply echoes it. Later unsolicited frames leave it empty. Never trusted or used for lookup. |
+| `connect.protocol_version` | `1`. Zero is treated as unsupported. |
+| `connect.auth_secret` | Exactly 43 characters of unpadded base64url that decode to exactly 32 bytes. |
+| `connect.mac_address` | 17 characters, uppercase, like `AA:BB:CC:DD:EE:FF`. For display and support only, never identity. |
+| `pairing_pending.code` | 8 characters from the setup-code alphabet, uppercase, **no dash**. The device adds the dash when it displays `XXXX-XXXX`. |
+| `pairing_pending.expires_in_seconds` | 1–600, counted from when the frame is sent. The device counts down on its monotonic clock because its wall clock may not be synced yet. |
+| `rejected.reason` | Not `UNSPECIFIED`. A device that gets `UNSPECIFIED` or a value it doesn't know treats it as `SERVER_BUSY`. |
+
+Nanopb `max_size` on a string includes the terminating NUL, so the usable length is one less. The C# bindings enforce no limits, so **the server must check the frame size and these lengths itself**.
+
+## 5. Rejections and closing
+
+| Reason | When | Device behavior | Then |
+| --- | --- | --- | --- |
+| `UNSUPPORTED_VERSION` | Version is 0 or not supported | Show "update required", keep credential | Stop retrying until reboot |
+| `MALFORMED_REQUEST` | Bad fields or wrong order | Show connection error, keep credential | Retry with backoff |
+| `CREDENTIAL_REVOKED` | Credential was removed by the admin | Delete credential and paired state, create and save a new secret, show unpaired | Reconnect straight away, without backoff |
+| `SERVER_BUSY` | Pending limit reached, or a temporary server failure | Show connection error, keep credential | Retry with backoff |
+
+The server checks version first, then fields, then the credential. A revoked credential never gets a code; an unknown one does. An unknown credential is not a rejection, which is also why a paired device whose server lost its database ends up back at pairing.
+
+The protobuf reason decides what the device does. WebSocket close codes are only for logs:
+
+| Close code | Used for |
+| --- | --- |
+| `1000` | After `CREDENTIAL_REVOKED`, or a connection replaced by a newer one |
+| `1001` | Server shutting down |
+| `1003` | A text frame was received |
+| `1008` | After any other rejection, or no `connect` in time |
+| `1009` | Frame over the size limit |
+| `1011` | Unexpected server error |
+
+A close with no `rejected` frame, a TLS failure and a failed upgrade all count as network failures. They keep the credential and retry with backoff. They never open setup.
+
+## 6. Liveness and retry
+
+**Dead connections use WebSocket ping/pong, not a protobuf heartbeat.** Both sides already support it and it needs no schema change. This replaces the proposed *Heartbeat* message on [[Backend Architecture & Webhooks]].
+
+| Setting | Value | Applies to |
+| --- | --- | --- |
+| Ping interval | 15 s | Both sides, independently |
+| Pong timeout | 15 s | Both sides; a dead connection is noticed within about 30 s |
+| Reconnect backoff | 1 s doubling to a 60 s cap, ±25% jitter | Device |
+| Backoff reset | After `paired` or `pairing_pending` is received | Device |
+| Show **Offline** | After 5 failed attempts in a row, usually under a minute; keeps retrying | Device, for the [[State Map]] Connection track |
+
+Pings run on pending connections too, so the server can free a pending slot. All of these values still need checking on the board and through Tailscale Funnel.
+
+Implementation notes:
+
+- **Server:** `WebSocketAcceptContext` has `KeepAliveInterval` and `KeepAliveTimeout`. Confirmed on .NET 10.
+- **Firmware:** `esp_websocket_client` isn't a dependency yet, so #110 adds it. Set its receive buffer to at least 1,326 bytes and check that a frame always reaches the decoder whole.
+
+## 7. Version behavior
+
+- `protocol_version` is the version on the wire. It is **1**. The protobuf package name, `mosaic.device.v1`, isn't sent and doesn't change the wire format.
+- **No version bump** for adding a field or a new `oneof` case. Both sides must tolerate them: unknown fields are skipped, and an envelope with an unknown payload is ignored and the connection stays up.
+- **Bump the version** when a field changes meaning, a required field is added, or the ordering in section 3 changes.
+- The server keeps a list of supported versions. For the MVP that is `{1}`. Dropping a version gives older devices "update required".
+- **Never change:** `request_id`, `connect` (field 5), `DeviceConnect.protocol_version`, `rejected` (field 6) and `ConnectionRejected.reason`. A future server needs these to tell an old device to update.
+- Keep existing field numbers and Nanopb limits, as the [protocols README](https://github.com/mosaic-device/mosaic/blob/main/platform/packages/protocols/README.md) already says. Reserve the number of any removed field.
+
+## 8. Security-sensitive values
+
+| Value | Where it lives | Rule |
+| --- | --- | --- |
+| Device secret | Device: persisted with the server URL, separate from provisioning settings. In transit: `auth_secret`, verified TLS only. | 32 random bytes from a CSPRNG, saved before first send. Wipe temporary copies after encoding. |
+| Secret hash | Server: SQLite | SHA-256 of the **32 decoded bytes**, not the text. Used for lookup. No plain copy is stored. |
+| Pairing code | Server memory; device RAM and screen | Anyone holding a live code can claim the device. Single use, ten minutes, rate-limited at claim. About 40 bits of randomness, so the rate limit is what protects it. Keep it out of logs. |
+| MAC address | Sent in `connect` | Self-reported. Never proof of identity, never restores ownership. |
+| Wi-Fi credentials | Device only | Never sent to the server. |
+
+**Never log a device frame or envelope.** The generated C# `ToString()` includes `auth_secret`; this was confirmed against the proposed bindings. Log the message type, request ID and reject reason instead. The same applies to hex dumps in firmware debug output.
+
+The secret is 43 base64url characters rather than hex because hex needs 64 characters and `auth_secret` holds only 63. Using this encoding avoids changing the field.
+
+## 9. Issue status
+
+Publishing this page covers only the protocol-document item of #59, and only after review.
+
+| #59 done-when | Status |
+| --- | --- |
+| Schema updated as needed | **Not done.** Section 2 passes `buf` checks in a scratch copy. |
+| C and C# bindings regenerated | **Not done.** Generation worked in a scratch copy. Use `pnpm generate-protos`. The existing **Generated code** CI job checks reproducibility. |
+| Cross-language golden frames in CI | **Not done.** Plan below. |
+| Protocol document | **This page,** pending review. |
+
+### Golden-frame plan
+
+1. Add `platform/packages/protocols/testdata/frames.txt`, a reviewable text file with one frame per line: direction, name and hex. It holds test values only.
+2. Add a C# test in `platform/tests/Mosaic.Server.Tests`, which the **.NET** job already runs.
+3. Add a nanopb host test under `firmware/components/device_protos/tests` and run it from **Firmware host checks**. Update `docs/ci.md`.
+4. For each valid frame, both sides decode it, check the expected fields, re-encode it and compare the bytes.
+
+| Frame | Expected result |
+| --- | --- |
+| `connect` valid | Decodes |
+| `paired` | Decodes, empty payload still selected |
+| `pairing_pending` | Decodes |
+| `rejected` for each of the four reasons | Decodes |
+| Unknown payload case | Decodes with no payload, `request_id` kept |
+| Truncated frame | Decode fails on both sides |
+| Secret or code over its limit | Nanopb fails decoding; server rejects it |
+
+Three of the frames, encoded with the proposed C# bindings. Nanopb has **not** decoded these yet:
+
+| Frame | Hex |
+| --- | --- |
+| `paired` | `2A00` |
+| `rejected`, `CREDENTIAL_REVOKED` | `32020803` |
+| `pairing_pending`, `K7QF2M9X`, 600 s | `220D0A084B375146324D395810D804` |
+
+Separately, `buf.yaml` has a `breaking` rule set, but CI runs only `buf lint`. Adding `buf breaking` would enforce section 7.
+
+## 10. Review
+
+- [ ] Firmware reviewer: @JaDiZa — ordering, rejection behavior, timing and buffer limits.
+- [ ] Backend reviewer: Dylan / @lewisengr — validation, connection replacement, keep-alive and secret handling.
+
+Decisions to confirm in review:
+
+1. Ping/pong rather than a protobuf heartbeat (section 6).
+2. No device acknowledgement of `paired` (section 3).
+3. A revoked device creates a new secret and asks for a code straight away, as #111 requires. The server must keep the revoked hash so the old secret can't return.
+4. `UNSUPPORTED_VERSION` stops retrying until reboot, because the [[Input Contract]] gives that screen no controls.
+5. `SERVER_BUSY` is added beyond the #57 outcomes, because #103 limits pending connections and that limit can only apply after the upgrade.
+
+## References
+
+- Issues: [#59](https://github.com/mosaic-device/mosaic/issues/59), [#57](https://github.com/mosaic-device/mosaic/issues/57), [#102](https://github.com/mosaic-device/mosaic/issues/102), [#103](https://github.com/mosaic-device/mosaic/issues/103), [#110](https://github.com/mosaic-device/mosaic/issues/110), [#111](https://github.com/mosaic-device/mosaic/issues/111).
+- Wiki: [[Device Connection and Pairing Flow]], [[Admin API Contract]], [[State Map]], [[Input Contract]].
+- Code: [`events.proto`](https://github.com/mosaic-device/mosaic/blob/main/platform/packages/protocols/events.proto), [protocols README](https://github.com/mosaic-device/mosaic/blob/main/platform/packages/protocols/README.md), [CI guide](https://github.com/mosaic-device/mosaic/blob/main/docs/ci.md).
