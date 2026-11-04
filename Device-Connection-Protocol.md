@@ -3,7 +3,7 @@
 This page says what the device and server send each other to connect, pair and reconnect. It does not repeat why the flow works that way or what the owner sees; those are in #57 and #56.
 
 **Covered here:** connection, pairing outcomes, rejection, version handling and dead-connection detection.
-**Not covered:** notification delivery and confirmation (#102), admin HTTP routes and errors (#101), and integration payloads (M4). `AiSummaryNotification`, `DeviceTelemetry` and the action messages are unchanged.
+**Not covered:** notification delivery and confirmation (#102, see [[Notification Delivery Protocol]]), admin HTTP routes and errors (#101), and integration payloads (M4). `AiSummaryNotification`, `DeviceTelemetry` and the action messages are unchanged.
 
 ## 1. Transport
 
