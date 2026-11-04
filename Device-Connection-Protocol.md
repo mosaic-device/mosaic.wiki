@@ -1,4 +1,4 @@
-> **Draft for review — 2026-11-02.** Defines the protocol for [#59](https://github.com/mosaic-device/mosaic/issues/59) on top of the [[Device Connection and Pairing Flow]] (#57). That flow is still a draft, so everything here is proposed until the firmware and backend owners review it. The schema below has not been committed yet; see [section 9](#9-issue-status).
+> **Draft for review — 2026-11-02.** Defines the protocol for [#59](https://github.com/mosaic-device/mosaic/issues/59) on top of the [[Device Connection and Pairing Flow]] (#57). That flow was approved when #57 closed on 2026-11-04. This page is proposed until the firmware and backend owners review it. The schema below is implemented in [PR #120](https://github.com/mosaic-device/mosaic/pull/120), pending review; see [section 9](#9-issue-status).
 
 This page says what the device and server send each other to connect, pair and reconnect. It does not repeat why the flow works that way or what the owner sees; those are in #57 and #56.
 
@@ -87,7 +87,9 @@ sequenceDiagram
 1. `connect` is the device's first frame on every connection, for first pairing and every reconnect. The server closes with `1008` if it doesn't arrive within 10 seconds.
 2. The device sends nothing else until it gets a reply. No reply within 10 seconds counts as a failed attempt.
 3. The server replies to `connect` with exactly one of `paired`, `pairing_pending` or `rejected`.
-4. Application frames need `paired` first, in both directions. If the device sends one earlier, or sends a second `connect`, the server answers `rejected` with `MALFORMED_REQUEST`. The device drops any it receives before `paired`.
+4. Application frames need `paired` first, in both directions. **Until the handshake completes, any frame that isn't the expected one is a protocol error, not an unknown payload.** That includes an empty envelope and one whose payload this side doesn't know, because both decode with no payload selected and can't be told apart.
+   - **Server:** the first frame must be `connect`. Any other first frame, any frame before `paired` (including a second `connect`), and an empty or unknown payload all get `rejected` with `MALFORMED_REQUEST`, then close with `1008`. This is safe for future versions because `connect` never changes (section 7).
+   - **Device:** until it has a reply, it drops any frame other than `paired`, `pairing_pending` or `rejected`, and its 10-second reply deadline keeps running. While pending, it drops anything except `pairing_pending`, `paired` or `rejected`. It never answers a dropped frame.
 5. The server sends `paired` to a waiting device only after ownership is committed. If the device has gone, the claim stands and it learns on reconnect.
 6. If the device reconnects with an unclaimed credential before the code expires, it gets the **same code** and the time left. After a server restart or expiry it gets a new code.
 7. If the admin removes a connected device, the server sends `rejected` with `CREDENTIAL_REVOKED`, then closes.
@@ -157,7 +159,7 @@ Implementation notes:
 ## 7. Version behavior
 
 - `protocol_version` is the version on the wire. It is **1**. The protobuf package name, `mosaic.device.v1`, isn't sent and doesn't change the wire format.
-- **No version bump** for adding a field or a new `oneof` case. Both sides must tolerate them: unknown fields are skipped, and an envelope with an unknown payload is ignored and the connection stays up.
+- **No version bump** for adding a field or a new `oneof` case. Both sides must tolerate them: unknown fields are skipped, and **after `paired`** an envelope with an unknown or empty payload is ignored and the connection stays up. Before `paired`, section 3 item 4 applies instead.
 - **Bump the version** when a field changes meaning, a required field is added, or the ordering in section 3 changes.
 - The server keeps a list of supported versions. For the MVP that is `{1}`. Dropping a version gives older devices "update required".
 - **Never change:** `request_id`, `connect` (field 5), `DeviceConnect.protocol_version`, `rejected` (field 6) and `ConnectionRejected.reason`. A future server needs these to tell an old device to update.
@@ -183,9 +185,9 @@ Publishing this page covers only the protocol-document item of #59, and only aft
 
 | #59 done-when | Status |
 | --- | --- |
-| Schema updated as needed | **Not done.** Section 2 passes `buf` checks in a scratch copy. |
-| C and C# bindings regenerated | **Not done.** Generation worked in a scratch copy. Use `pnpm generate-protos`. The existing **Generated code** CI job checks reproducibility. |
-| Cross-language golden frames in CI | **Not done.** Plan below. |
+| Schema updated as needed | **In review** on `feat/59-connection-protocol`: section 2 exactly; `buf lint` and `buf breaking` pass. |
+| C and C# bindings regenerated | **In review.** Regenerated from clean directories with `pnpm generate-protos`; the **Generated code** CI job checks reproducibility. |
+| Cross-language golden frames in CI | **In review.** 15 frames in `platform/packages/protocols/testdata/frames.txt`, checked by the **.NET** and **Firmware host checks** jobs. |
 | Protocol document | **This page,** pending review. |
 
 ### Golden-frame plan
@@ -203,9 +205,9 @@ Publishing this page covers only the protocol-document item of #59, and only aft
 | `rejected` for each of the four reasons | Decodes |
 | Unknown payload case | Decodes with no payload, `request_id` kept |
 | Truncated frame | Decode fails on both sides |
-| Secret or code over its limit | Nanopb fails decoding; server rejects it |
+| Secret or code over its limit | Nanopb fails decoding. C# decodes it, so the server must reject it against the field's `max_size` (#103) |
 
-Three of the frames, encoded with the proposed C# bindings. Nanopb has **not** decoded these yet:
+Three of the frames. Both the C# and nanopb bindings decode them and re-encode the same bytes:
 
 | Frame | Hex |
 | --- | --- |
