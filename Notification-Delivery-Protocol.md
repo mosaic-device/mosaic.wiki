@@ -1,15 +1,30 @@
-> **Draft for review — 2026-11-04.** Defines notification delivery for [#102](https://github.com/mosaic-device/mosaic/issues/102). It extends the [[Device Connection Protocol]] (#59, [PR #120](https://github.com/mosaic-device/mosaic/pull/120)), whose transport, ordering, close codes and version rules all still apply. Everything here is proposed until the firmware and backend owners review it. The schema below has not been committed yet.
+> **Draft for review — 2026-11-05.** Defines notification delivery for [#102](https://github.com/mosaic-device/mosaic/issues/102). It extends the [[Device Connection Protocol]] (#59, [PR #120](https://github.com/mosaic-device/mosaic/pull/120)), whose transport, ordering, close codes and version rules all still apply. Everything here is proposed until the firmware and backend owners review it. The schema below has not been committed yet.
 
-This page says how the server sends a notification to a connected device and learns that it arrived. The mock notification in M3 (#106, #109, #112) and GitHub notifications in M4 use the same path.
+This page says how the server sends a notification to a connected device and learns that it arrived. The mock notification in M3 (#106, #109, #112) and GitHub notifications in M4 use the same path. Every integration maps into this one notification shape; how each one maps is M4's work.
 
-**Covered here:** the notification frame's field rules, the device's receipt, ordering, and what happens when the device is offline or never confirms.
-**Not covered:** where notifications come from or how they are stored and resent (M4's notification service), the action messages (`IntegrationActionTrigger` and `IntegrationActionResult`, M4), and how the device shows a notification (#56, #112).
+**Covered here:** the notification and receipt messages, their field rules, ordering, and what happens when the device is offline or never confirms.
+**Not covered:** where notifications come from or how they are stored and resent (M4's notification service), notification actions (M4), and how the device shows a notification (#56, #112).
 
-## 1. Schema changes
+## 1. Schema
 
-Additions to `platform/packages/protocols/events.proto`. `AiSummaryNotification` and the server's `notification` payload (field 2) already exist and don't change.
+Additions to `platform/packages/protocols/events.proto`, on top of the connection schema from #59. The messages the proof of concept had for notifications are gone; these replace them.
 
 ```proto
+enum NotificationPriority {
+  NOTIFICATION_PRIORITY_UNSPECIFIED = 0;
+  NOTIFICATION_PRIORITY_NORMAL = 1;
+  NOTIFICATION_PRIORITY_HIGH = 2;
+}
+
+message Notification {
+  string id = 1 [(nanopb).max_size = 64];
+  NotificationPriority priority = 2;
+  string source = 3 [(nanopb).max_size = 32];
+  string title = 4 [(nanopb).max_size = 128];
+  string text = 5 [(nanopb).max_size = 1024];
+  int64 occurred_at = 6;
+}
+
 enum NotificationReceiptStatus {
   NOTIFICATION_RECEIPT_STATUS_UNSPECIFIED = 0;
   NOTIFICATION_RECEIPT_STATUS_STORED = 1;
@@ -22,13 +37,25 @@ message NotificationReceipt {
   NotificationReceiptStatus status = 2;
 }
 
+// BackendToDeviceEnvelope.payload
+Notification notification = 4;
+
 // DeviceToBackendEnvelope.payload
-NotificationReceipt notification_receipt = 6;
+NotificationReceipt notification_receipt = 2;
 ```
 
-Frame size limits stay as they are: 328 bytes device → server, 1,326 bytes server → device. A receipt frame is at most 135 bytes, even with a full `request_id`. The largest legal notification, with every field and all four actions full, is 1,261 bytes with an empty `request_id` (nanopb's `AiSummaryNotification_size` of 1,258 plus 3 bytes of framing), within the server limit.
+Frame size limits, from the generated nanopb `_size` constants:
 
-**No version bump.** No device has shipped protocol 1 yet, so receipts become part of version 1. From the first release, a device that never sends receipts will look as if it never answers (section 4).
+| Direction | Largest frame | Was |
+| --- | --- | --- |
+| Device → server | 69 bytes (a full receipt) | 42 bytes |
+| Server → device | 1,270 bytes (a notification with every field full) | 18 bytes |
+
+The [[Device Connection Protocol]] section 1 table changes with these when the schema is committed.
+
+**Left out on purpose.** Actions wait for M4. A link is useless on a device that can't open one. An icon or category isn't needed while the title says what happened ("Build failed"). Each can be added later as a new field without breaking either side.
+
+**No version bump.** No device has shipped protocol 1 yet, so notifications and receipts become part of version 1. From the first release, a device that never sends receipts will look as if it never answers (section 4).
 
 ## 2. Ordering
 
@@ -37,32 +64,38 @@ sequenceDiagram
     participant D as Device
     participant S as Server
     Note over D,S: After paired (Device Connection Protocol, section 3)
-    S-->>D: notification (notification_id)
-    D->>D: Validate, store, then show and chime
-    D->>S: notification_receipt (same notification_id, status)
+    S-->>D: notification (id)
+    D->>D: Validate and store, then show and chime
+    D->>S: notification_receipt (same id, status)
     Note over S: Next notification for this device, if any
 ```
 
-1. The server sends notifications only after `paired`. A device that receives one earlier drops it, as section 3 of the protocol already says.
-2. **The device confirms on receipt, not on view.** It sends `notification_receipt` as soon as it has decoded the notification and stored it in its list, before showing it or playing the chime. A receipt never waits for the owner.
+1. The server sends notifications only after `paired`. A device that receives one earlier drops it, as section 3 of the connection protocol already says.
+2. **The device confirms on receipt, not on view.** It sends `notification_receipt` as soon as it has decoded the notification and stored it in its Activity list, before showing it or playing the chime. A receipt never waits for the owner.
 3. **One receipt per notification, in arrival order.** The device must accept a notification at any time after `paired`, even straight after another one.
 4. **One at a time.** The server keeps at most one unconfirmed notification per device. It sends the next only after a receipt or a timeout (section 4). It may later allow more in flight without changing the device, because rule 3 already requires the device to handle back-to-back notifications.
-5. `request_id` is empty in both directions. `notification_id` links a receipt to its notification.
+5. The receipt's `notification_id` links it to its notification.
 6. The server ignores a receipt whose `notification_id` it isn't waiting for, such as a late one that arrives after the timeout. The connection stays up.
 
 ## 3. Field rules
 
-The C# bindings enforce no nanopb limits, so **the server must check every limit before sending**. The device checks them again. Nanopb `max_size` counts **UTF-8 bytes including the terminating NUL**, not characters.
+Proto3 has no required fields, so these rules are enforced by the receiver. The C# bindings enforce no nanopb limits, so **the server must check every limit before sending**. The device checks them again. Nanopb `max_size` counts **UTF-8 bytes including the terminating NUL**, not characters, so non-English text fits fewer characters.
 
 | Field | Rule |
 | --- | --- |
-| `notification_id` | 1–63 printable ASCII characters, chosen by the server and unique per device. A notification resent to the same device keeps its ID. |
-| `title` | 1–63 bytes of UTF-8. The server truncates longer text at a character boundary and ends it with `…`. |
-| `summary_text` | 0–511 bytes of UTF-8, truncated the same way. |
+| `id` | 1–63 printable ASCII characters, chosen by the server and unique per device. A notification resent to the same device keeps its ID. |
 | `priority` | `NORMAL` or `HIGH`. The device treats `UNSPECIFIED` or an unknown value as `NORMAL`. |
-| `actions` | 0–4. The M3 mock notification has none; the action fields are defined with M4. |
-| Receipt `notification_id` | The notification's ID, copied exactly. |
+| `source` | 1–31 bytes of UTF-8. A short display label for where it came from, such as `GitHub` or `Calendar`. Not an identifier: the device never branches on it. |
+| `title` | 1–127 bytes of UTF-8. The server truncates longer text at a character boundary and ends it with `…`. |
+| `text` | 0–1,023 bytes of UTF-8, truncated the same way. |
+| `occurred_at` | When the event happened, in Unix seconds, set by the producer. Not when it was sent, so a resend after a reconnect still shows the right time. Must be greater than 0. |
+| Receipt `notification_id` | The notification's `id`, copied exactly. |
 | Receipt `status` | Never `UNSPECIFIED`. The server treats `UNSPECIFIED` or an unknown value as `STORED`, since the notification evidently arrived. |
+
+What the fields are for on the device (#112 decides the screens):
+
+- **`priority`:** `HIGH` interrupts even in focus mode; `NORMAL` waits in Activity while focus mode is on. This is the [[State Map]]'s "urgent OR focus mode off" rule. For example, a failed build is `HIGH`; a review request or comment is `NORMAL`. A `LOW` level can be added later if something should never pop up.
+- **`source` and `occurred_at`:** what privacy mode (FR-14) can still show without revealing content, such as "GitHub · 2 min ago", and what the Activity list shows for each item. The device's clock is synced by SNTP; if it isn't synced yet, the device leaves the time out rather than showing a wrong one.
 
 Receipt statuses:
 
@@ -81,11 +114,11 @@ A frame the device can't decode, such as one that is truncated or has a field ov
 | Device not connected or not yet paired | **Offline**, reported immediately; nothing is sent | — |
 | Receipt `STORED` or `DUPLICATE` | **Delivered** | Stays up |
 | Receipt `INVALID` | **Rejected by device** | Stays up |
-| No receipt within **10 seconds** | **No answer** | Stays up. Pings decide whether the link is alive (protocol section 6) |
+| No receipt within **10 seconds** | **No answer** | Stays up. Pings decide whether the link is alive (connection protocol section 6) |
 | Connection lost while waiting | **No answer** | Already gone |
 
 - **The server does not close a connection just because a receipt is missing.** A device that answers pings but not notifications has a firmware bug, and closing would only cause a reconnect loop.
-- **The delivery path itself never queues or retries.** It reports one of the outcomes above and stops. #106's test notification reports that outcome directly, so the admin sees delivered, offline or no answer.
+- **The delivery path itself never queues or retries.** It reports one of the outcomes above and stops. #106's test notification reports that outcome directly, so the admin sees delivered, offline or no answer (#109).
 - **Resending belongs to the producer.** M4's notification service keeps unconfirmed notifications and sends them again after the device's next `paired`, oldest first, with the same IDs. `DUPLICATE` makes that safe when the first copy did arrive.
 
 ## 5. Golden frames
@@ -94,26 +127,27 @@ Add these to `platform/packages/protocols/testdata/frames.txt` alongside #59's f
 
 | Frame | Kind | Expected result |
 | --- | --- | --- |
-| `notification`, title and ID only | valid | Decodes; default priority, no summary or actions |
-| `notification`, every field and four actions at their limits | valid | Decodes; 1,261 bytes |
+| `notification` with ID, priority, source, title and time, no text | valid | Decodes |
+| `notification` with every field at its limit | valid | Decodes; 1,270 bytes |
+| `notification` with no priority | valid | Decodes as `UNSPECIFIED`, which the device treats as `NORMAL` |
 | `notification_receipt` for each of the three statuses | valid | Decodes |
 | `notification_receipt` with an unknown status | valid | Decodes with the unknown value kept |
-| `notification` with a 64-byte title, or five actions | over_limit | Nanopb fails decoding; C# decodes it, so the server must never send it |
+| `notification` with a 128-byte title | bad_length | Nanopb fails decoding; C# decodes it, so the server must never send it |
 | `notification` with its last byte removed | truncated | Decode fails on both sides |
 
 Two of the frames, for reference:
 
 | Frame | Hex |
 | --- | --- |
-| `notification`: ID `n-0001`, title `Test notification`, priority `NORMAL` | `121D0A1154657374206E6F74696669636174696F6E180122066E2D30303031` |
-| `notification_receipt`: `n-0001`, `STORED` | `320A0A066E2D303030311001` |
+| `notification`: ID `n-0001`, `NORMAL`, source `Mosaic`, title `Test notification`, no text, `occurred_at` 1793903400 (2026-11-05 18:30 UTC) | `222B0A066E2D3030303110011A064D6F73616963221154657374206E6F74696669636174696F6E30A896B3D706` |
+| `notification_receipt`: `n-0001`, `STORED` | `120A0A066E2D303030311001` |
 
 ## 6. Issue status
 
 | #102 done-when | Status |
 | --- | --- |
 | Schema covers delivery and receipt, with required fields and size limits | **Proposed** in sections 1 and 3 |
-| C and C# bindings regenerated | **Not done.** Waits for #120 to merge, since both change `events.proto` |
+| C and C# bindings regenerated | **Not done.** Builds on #120's schema, so it lands after #120 merges |
 | Golden-frame checks in CI | **Not done.** Section 5 lists the frames |
 | Ordering, offline and never-confirms behavior documented | **This page,** pending review |
 
@@ -129,10 +163,12 @@ Decisions to confirm in review:
 2. One notification in flight per device, with a 10-second receipt timeout.
 3. A missing receipt doesn't close the connection.
 4. The delivery path doesn't queue; resending is the producer's job and relies on `DUPLICATE`.
-5. Receipts join protocol version 1 rather than a version 2, since no device has shipped.
+5. Two priorities, `NORMAL` and `HIGH`, where `HIGH` breaks through focus mode.
+6. `source` is a free-text label rather than a fixed list, so a new integration needs no protocol change.
+7. Notifications and receipts join protocol version 1 rather than a version 2, since no device has shipped.
 
 ## References
 
 - Issues: [#102](https://github.com/mosaic-device/mosaic/issues/102), [#59](https://github.com/mosaic-device/mosaic/issues/59), [#106](https://github.com/mosaic-device/mosaic/issues/106), [#109](https://github.com/mosaic-device/mosaic/issues/109), [#112](https://github.com/mosaic-device/mosaic/issues/112).
-- Wiki: [[Device Connection Protocol]], [[Backend Architecture & Webhooks]], [[State Map]], [[Feedback Language]].
+- Wiki: [[Device Connection Protocol]], [[State Map]], [[Feedback Language]], [[Hardware Constraints]].
 - Code: [`events.proto`](https://github.com/mosaic-device/mosaic/blob/main/platform/packages/protocols/events.proto).
