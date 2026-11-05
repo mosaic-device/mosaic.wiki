@@ -128,7 +128,7 @@ Add these to `platform/packages/protocols/testdata/frames.txt` alongside #59's f
 | Frame | Kind | Expected result |
 | --- | --- | --- |
 | `notification` with ID, priority, source, title and time, no text | valid | Decodes |
-| `notification` with every field at its limit | valid | Decodes; 1,270 bytes |
+| `notification` with every string at its limit | valid | Decodes; within the 1,270-byte limit |
 | `notification` with no priority | valid | Decodes as `UNSPECIFIED`, which the device treats as `NORMAL` |
 | `notification_receipt` for each of the three statuses | valid | Decodes |
 | `notification_receipt` with an unknown status | valid | Decodes with the unknown value kept |
