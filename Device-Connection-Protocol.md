@@ -3,40 +3,45 @@
 This page says what the device and server send each other to connect, pair and reconnect. It does not repeat why the flow works that way or what the owner sees; those are in #57 and #56.
 
 **Covered here:** connection, pairing outcomes, rejection, version handling and dead-connection detection.
-**Not covered:** notification delivery and confirmation (#102, see [[Notification Delivery Protocol]]), admin HTTP routes and errors (#101), and integration payloads (M4). `AiSummaryNotification`, `DeviceTelemetry` and the action messages are unchanged.
+**Not covered:** notification delivery and confirmation (#102, see [[Notification Delivery Protocol]]), admin HTTP routes and errors (#101), and integration payloads (M4).
 
 ## 1. Transport
 
 - The device opens its saved `wss://` URL exactly as entered, normally `wss://<host>/ws/device`, after validating the certificate chain and hostname. There is no `ws://` or insecure fallback.
 - Each WebSocket **binary** message holds exactly one protobuf envelope: `DeviceToBackendEnvelope` from the device, `BackendToDeviceEnvelope` from the server. Compression is off.
-- Size limits come from the generated `_size` constants. These stay the same with the additions below:
+- Size limits come from the generated nanopb `_size` constants. With the schema in section 2 they are:
 
 | Direction | Largest frame | Over the limit |
 | --- | --- | --- |
-| Device → server | 328 bytes | Server closes with `1009` |
-| Server → device | 1,326 bytes | Device closes and reconnects with backoff |
+| Device → server | 42 bytes | Server closes with `1009` |
+| Server → device | 18 bytes | Device closes and reconnects with backoff |
 
-#102 may raise the server → device limit, and this table must change with it.
+#102 raises the server → device limit, and this table must change with it.
 
 - The server ignores cookies on this route and rejects any upgrade that has an `Origin` header with `403`. The device sends none, and this stops a web page from using up pending pairing slots.
 
-## 2. Schema changes
+## 2. Schema
 
-Additions to `platform/packages/protocols/events.proto`. No existing field changes. With these additions, `buf lint` passes, `buf breaking` reports nothing against the current file, and `buf generate` produces both bindings.
+`platform/packages/protocols/events.proto` holds only these messages. They replace the messages copied from the proof of concept, which were never validated. `buf lint` passes and `buf generate` produces both bindings.
 
 ```proto
-message DeviceConnect {
-  string mac_address = 1 [(nanopb).max_size = 18];
-  string auth_secret = 2 [(nanopb).max_size = 64];
-  uint32 protocol_version = 3; // new
+message DeviceToBackendEnvelope {
+  oneof payload {
+    DeviceConnect connect = 1;
+  }
 }
 
-enum ConnectionRejectReason {
-  CONNECTION_REJECT_REASON_UNSPECIFIED = 0;
-  CONNECTION_REJECT_REASON_MALFORMED_REQUEST = 1;
-  CONNECTION_REJECT_REASON_UNSUPPORTED_VERSION = 2;
-  CONNECTION_REJECT_REASON_CREDENTIAL_REVOKED = 3;
-  CONNECTION_REJECT_REASON_SERVER_BUSY = 4;
+message BackendToDeviceEnvelope {
+  oneof payload {
+    PairingPending pairing_pending = 1;
+    DevicePaired paired = 2;
+    ConnectionRejected rejected = 3;
+  }
+}
+
+message DeviceConnect {
+  uint32 protocol_version = 1;
+  bytes auth_secret = 2 [(nanopb).max_size = 32, (nanopb).fixed_length = true];
 }
 
 message PairingPending {
@@ -46,18 +51,20 @@ message PairingPending {
 
 message DevicePaired {}
 
+enum ConnectionRejectReason {
+  CONNECTION_REJECT_REASON_UNSPECIFIED = 0;
+  CONNECTION_REJECT_REASON_MALFORMED_REQUEST = 1;
+  CONNECTION_REJECT_REASON_UNSUPPORTED_VERSION = 2;
+  CONNECTION_REJECT_REASON_CREDENTIAL_REVOKED = 3;
+  CONNECTION_REJECT_REASON_SERVER_BUSY = 4;
+}
+
 message ConnectionRejected {
   ConnectionRejectReason reason = 1;
 }
-
-// DeviceToBackendEnvelope.payload
-DeviceConnect connect = 5;
-
-// BackendToDeviceEnvelope.payload
-PairingPending pairing_pending = 4;
-DevicePaired paired = 5;
-ConnectionRejected rejected = 6;
 ```
+
+There is no request ID. Each connection has one request and one reply, so nothing needs correlating. There is no MAC address either: it was self-reported, never identity, and nothing displayed it.
 
 ## 3. Message ordering
 
@@ -95,7 +102,7 @@ sequenceDiagram
 7. If the admin removes a connected device, the server sends `rejected` with `CREDENTIAL_REVOKED`, then closes.
 8. If a credential connects while it already has a connection, the newer one wins and the server closes the older one. That older socket is usually already dead.
 
-**No separate acknowledgements.** The device doesn't confirm `paired` or `pairing_pending`. Every reconnect re-sends `connect`, and the reply is always the current truth, so a frame lost with its connection is recovered on the next connect. Claim success depends on the saved ownership row, not on reaching the device. `request_id` is for tracing here, not retries.
+**No separate acknowledgements.** The device doesn't confirm `paired` or `pairing_pending`. Every reconnect re-sends `connect`, and the reply is always the current truth, so a frame lost with its connection is recovered on the next connect. Claim success depends on the saved ownership row, not on reaching the device.
 
 ## 4. Required fields
 
@@ -103,15 +110,13 @@ Proto3 has no required fields, so these rules are enforced by the receiver. An a
 
 | Field | Rule |
 | --- | --- |
-| `request_id` | On `connect`: 1–63 ASCII characters, new for each attempt. The direct reply echoes it. Later unsolicited frames leave it empty. Never trusted or used for lookup. |
 | `connect.protocol_version` | `1`. Zero is treated as unsupported. |
-| `connect.auth_secret` | Exactly 43 characters of unpadded base64url that decode to exactly 32 bytes. |
-| `connect.mac_address` | 17 characters, uppercase, like `AA:BB:CC:DD:EE:FF`. For display and support only, never identity. |
+| `connect.auth_secret` | Exactly 32 bytes. Nanopb rejects any other length; C# doesn't, so the server checks it. |
 | `pairing_pending.code` | 8 characters from the setup-code alphabet, uppercase, **no dash**. The device adds the dash when it displays `XXXX-XXXX`. |
 | `pairing_pending.expires_in_seconds` | 1–600, counted from when the frame is sent. The device counts down on its monotonic clock because its wall clock may not be synced yet. |
 | `rejected.reason` | Not `UNSPECIFIED`. A device that gets `UNSPECIFIED` or a value it doesn't know treats it as `SERVER_BUSY`. |
 
-Nanopb `max_size` on a string includes the terminating NUL, so the usable length is one less. The C# bindings enforce no limits, so **the server must check the frame size and these lengths itself**.
+Nanopb `max_size` on a string includes the terminating NUL, so `code` holds at most 8 characters. The C# bindings enforce no limits, so **the server must check the frame size and these lengths itself**.
 
 ## 5. Rejections and closing
 
@@ -154,7 +159,7 @@ Pings run on pending connections too, so the server can free a pending slot. All
 Implementation notes:
 
 - **Server:** `WebSocketAcceptContext` has `KeepAliveInterval` and `KeepAliveTimeout`. Confirmed on .NET 10.
-- **Firmware:** `esp_websocket_client` isn't a dependency yet, so #110 adds it. Set its receive buffer to at least 1,326 bytes and check that a frame always reaches the decoder whole.
+- **Firmware:** `esp_websocket_client` isn't a dependency yet, so #110 adds it. Size its receive buffer from the generated `BackendToDeviceEnvelope_size`, not a fixed number, and check that a frame always reaches the decoder whole.
 
 ## 7. Version behavior
 
@@ -162,22 +167,19 @@ Implementation notes:
 - **No version bump** for adding a field or a new `oneof` case. Both sides must tolerate them: unknown fields are skipped, and **after `paired`** an envelope with an unknown or empty payload is ignored and the connection stays up. Before `paired`, section 3 item 4 applies instead.
 - **Bump the version** when a field changes meaning, a required field is added, or the ordering in section 3 changes.
 - The server keeps a list of supported versions. For the MVP that is `{1}`. Dropping a version gives older devices "update required".
-- **Never change:** `request_id`, `connect` (field 5), `DeviceConnect.protocol_version`, `rejected` (field 6) and `ConnectionRejected.reason`. A future server needs these to tell an old device to update.
-- Keep existing field numbers and Nanopb limits, as the [protocols README](https://github.com/mosaic-device/mosaic/blob/main/platform/packages/protocols/README.md) already says. Reserve the number of any removed field.
+- **Never change:** `connect` (field 1), `DeviceConnect.protocol_version`, `rejected` (field 3) and `ConnectionRejected.reason`. A future server needs these to tell an old device to update.
+- From this schema on, keep existing field numbers and Nanopb limits, as the [protocols README](https://github.com/mosaic-device/mosaic/blob/main/platform/packages/protocols/README.md) already says. Reserve the number of any removed field.
 
 ## 8. Security-sensitive values
 
 | Value | Where it lives | Rule |
 | --- | --- | --- |
-| Device secret | Device: persisted with the server URL, separate from provisioning settings. In transit: `auth_secret`, verified TLS only. | 32 random bytes from a CSPRNG, saved before first send. Wipe temporary copies after encoding. |
-| Secret hash | Server: SQLite | SHA-256 of the **32 decoded bytes**, not the text. Used for lookup. No plain copy is stored. |
+| Device secret | Device: persisted with the server URL, separate from provisioning settings. In transit: `auth_secret`, verified TLS only. | 32 random bytes from a CSPRNG, saved before first send and sent as-is. |
+| Secret hash | Server: SQLite | SHA-256 of the 32 bytes. Used for lookup. No plain copy is stored. |
 | Pairing code | Server memory; device RAM and screen | Anyone holding a live code can claim the device. Single use, ten minutes, rate-limited at claim. About 40 bits of randomness, so the rate limit is what protects it. Keep it out of logs. |
-| MAC address | Sent in `connect` | Self-reported. Never proof of identity, never restores ownership. |
 | Wi-Fi credentials | Device only | Never sent to the server. |
 
-**Never log a device frame or envelope.** The generated C# `ToString()` includes `auth_secret`; this was confirmed against the proposed bindings. Log the message type, request ID and reject reason instead. The same applies to hex dumps in firmware debug output.
-
-The secret is 43 base64url characters rather than hex because hex needs 64 characters and `auth_secret` holds only 63. Using this encoding avoids changing the field.
+**Never log a device frame or envelope.** The generated C# `ToString()` includes `auth_secret`; this was confirmed against the proposed bindings. Log the message type and reject reason instead. The same applies to hex dumps in firmware debug output.
 
 ## 9. Issue status
 
@@ -185,9 +187,9 @@ Publishing this page covers only the protocol-document item of #59, and only aft
 
 | #59 done-when | Status |
 | --- | --- |
-| Schema updated as needed | **In review** on `feat/59-connection-protocol`: section 2 exactly; `buf lint` and `buf breaking` pass. |
+| Schema defines the outcomes | **In review** on `feat/59-connection-protocol`: section 2 exactly; `buf lint` passes. |
 | C and C# bindings regenerated | **In review.** Regenerated from clean directories with `pnpm generate-protos`; the **Generated code** CI job checks reproducibility. |
-| Cross-language golden frames in CI | **In review.** 15 frames in `platform/packages/protocols/testdata/frames.txt`, checked by the **.NET** and **Firmware host checks** jobs. |
+| Cross-language golden frames in CI | **In review.** 14 frames in `platform/packages/protocols/testdata/frames.txt`, checked by the **.NET** and **Firmware host checks** jobs. |
 | Protocol document | **This page,** pending review. |
 
 ### Golden-frame plan
@@ -203,19 +205,19 @@ Publishing this page covers only the protocol-document item of #59, and only aft
 | `paired` | Decodes, empty payload still selected |
 | `pairing_pending` | Decodes |
 | `rejected` for each of the four reasons | Decodes |
-| Unknown payload case | Decodes with no payload, `request_id` kept |
+| Unknown payload case | Decodes with no payload |
 | Truncated frame | Decode fails on both sides |
-| Secret or code over its limit | Nanopb fails decoding. C# decodes it, so the server must reject it against the field's `max_size` (#103) |
+| Secret not 32 bytes, or code over its limit | Nanopb fails decoding. C# decodes it, so the server must reject it against the field's nanopb limit (#103) |
 
 Three of the frames. Both the C# and nanopb bindings decode them and re-encode the same bytes:
 
 | Frame | Hex |
 | --- | --- |
-| `paired` | `2A00` |
-| `rejected`, `CREDENTIAL_REVOKED` | `32020803` |
-| `pairing_pending`, `K7QF2M9X`, 600 s | `220D0A084B375146324D395810D804` |
+| `paired` | `1200` |
+| `rejected`, `CREDENTIAL_REVOKED` | `1A020803` |
+| `pairing_pending`, `K7QF2M9X`, 600 s | `0A0D0A084B375146324D395810D804` |
 
-Separately, `buf.yaml` has a `breaking` rule set, but CI runs only `buf lint`. Adding `buf breaking` would enforce section 7.
+Separately, `buf.yaml` has a `breaking` rule set, but CI runs only `buf lint`. Adding `buf breaking` would enforce section 7. It would flag this schema's removals against `main`, so add it once the schema has merged.
 
 ## 10. Review
 
