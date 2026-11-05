@@ -153,7 +153,7 @@ Two of the frames, for reference:
 
 ## 7. Review
 
-- [ ] Firmware reviewer: @blakealmanza — receipt timing, duplicate handling and the drop-on-decode-failure rule, for #112.
+- [x] Firmware reviewer: @blakealmanza — receipt timing, duplicate handling and the drop-on-decode-failure rule, for #112.
 - [x] Backend reviewer: Dylan / @lewisengr — timeouts, outcomes and server-side limits, for #106.
 - [ ] Admin reviewer: @bridgerdavidson — whether the outcomes in section 4 fit #109's result states.
 
