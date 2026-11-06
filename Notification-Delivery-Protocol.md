@@ -1,4 +1,4 @@
-> **Draft for review — 2026-11-05.** Defines notification delivery for [#102](https://github.com/mosaic-device/mosaic/issues/102). It extends the [[Device Connection Protocol]] (#59, [PR #120](https://github.com/mosaic-device/mosaic/pull/120)), whose transport, ordering, close codes and version rules all still apply. Everything here is proposed until the firmware and backend owners review it. The schema below has not been committed yet.
+> **Approved — 2026-11-06.** Defines notification delivery for [#102](https://github.com/mosaic-device/mosaic/issues/102). It extends the [[Device Connection Protocol]] (#59, [PR #120](https://github.com/mosaic-device/mosaic/pull/120)), whose transport, ordering, close codes, frame limits and version rules all still apply. Approved by the firmware and backend reviewers; the schema below merged to `main` in [PR #122](https://github.com/mosaic-device/mosaic/pull/122). Change it only through a reviewed PR that updates this page too.
 
 This page says how the server sends a notification to a connected device and learns that it arrived. The mock notification in M3 (#106, #109, #112) and GitHub notifications in M4 use the same path. Every integration maps into this one notification shape; how each one maps is M4's work.
 
@@ -7,7 +7,7 @@ This page says how the server sends a notification to a connected device and lea
 
 ## 1. Schema
 
-Additions to `platform/packages/protocols/events.proto`, on top of the connection schema from #59. The messages the proof of concept had for notifications are gone; these replace them.
+Part of `platform/packages/protocols/events.proto`, on top of the connection schema from #59. The messages the proof of concept had for notifications are gone; these replace them.
 
 ```proto
 enum NotificationPriority {
@@ -144,10 +144,10 @@ Two of the frames, for reference:
 
 | #102 done-when | Status |
 | --- | --- |
-| Schema covers delivery and receipt, with required fields and size limits | **Proposed** in sections 1 and 3 |
-| C and C# bindings regenerated | **Not done.** Builds on #120's schema, so it lands after #120 merges |
-| Golden-frame checks in CI | **Not done.** Section 5 lists the frames |
-| Ordering, offline and never-confirms behavior documented | **This page,** pending review |
+| Schema covers delivery and receipt, with required fields and size limits | **Done.** Section 1 exactly, on `main`; field rules in section 3 |
+| C and C# bindings regenerated | **Done.** Regenerated from clean directories with `pnpm generate-protos`; the **Generated code** CI job checks reproducibility |
+| Golden-frame checks in CI | **Done.** The 9 frames in section 5, in `testdata/frames.txt`, checked by the **.NET** and **Firmware host checks** jobs |
+| Ordering, offline and never-confirms behavior documented | **Done.** This page |
 
 ## 7. Review
 
