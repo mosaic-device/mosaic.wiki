@@ -88,4 +88,4 @@ Review is still pending. This draft covers #57's flow, failure and credential re
 
 - [Issue #57](https://github.com/mosaic-device/mosaic/issues/57), [protocol #59](https://github.com/mosaic-device/mosaic/issues/59), [interaction model #56](https://github.com/mosaic-device/mosaic/issues/56), [provisioning verification #54](https://github.com/mosaic-device/mosaic/issues/54).
 - [SoftAP ADR](https://github.com/mosaic-device/mosaic/blob/main/docs/adr/0001-softap-provisioning.md), [provisioning implementation](https://github.com/mosaic-device/mosaic/tree/main/firmware/main/features/provisioning), [protobuf schema](https://github.com/mosaic-device/mosaic/blob/main/platform/packages/protocols/events.proto).
-- [Backend implementation](https://github.com/mosaic-device/mosaic/tree/main/platform/apps/backend), [[Admin API Contract]], [project board](https://github.com/orgs/mosaic-device/projects/1).
+- [Backend implementation](https://github.com/mosaic-device/mosaic/tree/main/platform/apps/server), [[Admin API Contract]], [project board](https://github.com/orgs/mosaic-device/projects/1).

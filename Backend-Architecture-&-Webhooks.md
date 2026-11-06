@@ -78,12 +78,12 @@ flowchart LR
 
 ### 2.1 Shape: a modular monolith, not microservices
 
-A four-person team, one device, one deployable. We grow the **existing** `Mosaic.Server` project (`platform/apps/backend/`, net10.0, `IsAotCompatible=true`, already referencing `Google.Protobuf`) by adding feature folders, plus one test project. Avoid a 4-project "Clean Architecture" split: it adds ceremony without benefit at this size, and every extra project is more AOT surface to check.
+A four-person team, one device, one deployable. We grow the **existing** `Mosaic.Server` project (`platform/apps/server/`, net10.0, `IsAotCompatible=true`, already referencing `Google.Protobuf`) by adding feature folders, plus one test project. Avoid a 4-project "Clean Architecture" split: it adds ceremony without benefit at this size, and every extra project is more AOT surface to check.
 
 **Already in the repo:** `Program.cs` (static files from `wwwroot/` + SPA fallback that deliberately 404s `/api`, `/ws` and `/assets`), `Generated/DeviceProtocol/` (`Events.cs`, `Nanopb.cs`), `appsettings*.json`, and `scripts/smoke-server.py`, which asserts that routing behavior. **Everything else in the tree below is proposed**, with the issue that introduces it.
 
 ```text
-platform/apps/backend/            # existing project: Mosaic.Server.csproj, namespace Mosaic.Server
+platform/apps/server/            # existing project: Mosaic.Server.csproj, namespace Mosaic.Server
 ├─ Program.cs                     # existing; becomes the composition root (DI, middleware, endpoint mapping)
 ├─ Mosaic.Server.csproj           # existing (net10.0, IsAotCompatible); add PublishAot later
 ├─ wwwroot/                       # gitignored; filled by `pnpm build:admin-assets`
@@ -317,11 +317,11 @@ GitHub won't let you approve your own PR, so the demo needs a **second GitHub ac
 - **The database is a single SQLite file** at `/data/mosaic.db` inside a **Docker named volume**. It survives container restarts and image rebuilds; only `docker volume rm` deletes it.
   - Use a *named volume*, not a bind mount to a Windows folder. SQLite's file locking and performance are unreliable across the Windows↔Linux file-sharing layer.
   - To inspect or back up: `docker compose exec mosaic-server sqlite3 /data/mosaic.db` (if sqlite3 is in the image), or copy it out with `docker compose cp mosaic-server:/data/mosaic.db ./backup.db`.
-- **Ports:** map host `5000` → container `8080` (the default HTTP port in .NET 10 container images). Port 5000 matches the repo's existing conventions: the README's `dotnet run … --urls http://localhost:5000` and the admin `vite.config.ts` proxy of `/api` and `/ws` to `localhost:5000`. Frontend development works unchanged against the container.
+- **Ports:** map host `5000` → container `8080` (the default HTTP port in .NET 10 container images). Port 5000 matches the repo's existing conventions: `pnpm server:dev` and the admin `vite.config.ts` proxy of `/api` and `/ws` to `localhost:5000`. Frontend development works unchanged against the container.
 
 ### 4.2 Dockerfile and compose file (sketches for #49)
 
-The image has to reproduce the repo's existing publish recipe (README "Optional: test server publishing"): **build the admin app, copy it into `wwwroot/`, then `dotnet publish`**. `scripts/smoke-server.py` can run against the published output as a container smoke test.
+The image has to reproduce the repo's publish recipe: **build the admin app, copy it into `wwwroot/`, then `dotnet publish`**. `scripts/smoke-server.py` can run against the published output as a container smoke test.
 
 ```dockerfile
 # Dockerfile (repo root). Build context must be the repo root (pnpm workspace + platform/)
@@ -329,12 +329,12 @@ FROM node:24-bookworm-slim AS admin             # Node 24 LTS, matching .nvmrc (
 WORKDIR /src
 RUN corepack enable && corepack prepare pnpm@12.8.1 --activate
 COPY . .
-RUN pnpm install --frozen-lockfile && pnpm build:admin-assets   # → platform/apps/backend/wwwroot
+RUN pnpm install --frozen-lockfile && pnpm build:admin-assets   # → platform/apps/server/wwwroot
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 COPY --from=admin /src .
-RUN dotnet publish platform/apps/backend/Mosaic.Server.csproj -c Release -o /app
+RUN dotnet publish platform/apps/server/Mosaic.Server.csproj -c Release -o /app
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app
@@ -370,7 +370,7 @@ volumes:
 
 | Mode | Command | Who / when |
 | --- | --- | --- |
-| **Inner loop** (fast edits, debugger) | `dotnet run --project platform/apps/backend/Mosaic.Server.csproj -- --contentRoot platform/apps/backend --urls http://localhost:5000` + `pnpm --filter @mosaic/admin dev` (the repo README's commands) | Software pair while writing backend/admin code |
+| **Inner loop** (fast edits, debugger) | `pnpm server:dev` + `pnpm admin:dev` (the repo README's commands) | Software pair while writing backend/admin code |
 | **Production-like** | `docker compose up --build` | **Firmware pair** (a backend without installing .NET), end-to-end tests, demo rehearsals |
 
 Both use the same port (5000), so the device and admin app don't care which one is running.
@@ -525,4 +525,4 @@ sequenceDiagram
 - Google Calendar incremental sync (`syncToken`) and push notifications: https://developers.google.com/calendar/api/guides/sync · https://developers.google.com/calendar/api/guides/push
 - Tailscale Funnel: https://tailscale.com/kb/1223/funnel · Cloudflare Tunnel: https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/
 - ASP.NET Core Native AOT support matrix: https://learn.microsoft.com/aspnet/core/fundamentals/native-aot
-- Repo: `README.md` (run/publish commands), `AGENTS.md` (project rules), `platform/apps/backend/README.md`, `platform/packages/protocols/README.md`, ADR 0001 on `feat/firmware-provisioning` (`docs/adr/0001-softap-provisioning.md`)
+- Repo: `README.md` (run/publish commands), `AGENTS.md` (project rules), `platform/apps/server/README.md`, `platform/packages/protocols/README.md`, ADR 0001 on `feat/firmware-provisioning` (`docs/adr/0001-softap-provisioning.md`)
