@@ -233,7 +233,7 @@ HTTPS end to end from the browser's point of view: Tailscale Funnel provides the
 
 ## 5. Devices
 
-> **Draft for review, 2026-11-06.** Added for [#101](https://github.com/mosaic-device/mosaic/issues/101). Backend review (Dylan) is pending; until then this section may change.
+> **Approved, 2026-11-06.** Added for [#101](https://github.com/mosaic-device/mosaic/issues/101). Written by the admin owner (Bridger) and reviewed by the backend owner (Dylan).
 
 The owner pairs a Mosaic by typing the code it shows, as the [[Device Connection and Pairing Flow]] describes. What the device and server send each other is in the [[Device Connection Protocol]] and the [[Notification Delivery Protocol]]; this section covers only what the admin app calls.
 
@@ -309,6 +309,8 @@ The server saves the pairing before it answers, so a lost response doesn't undo 
 
 **Retries.** The server remembers each code that was used or expired for at least an hour, unless it restarts. Claiming a used code again returns `200` with the **same device**, so a retry after a lost response, a double submit and two claims at once all end with one device. After that hour, or after a restart, an old code gets `404 invalid_pairing_code`; `GET /api/devices` shows whether the earlier claim went through.
 
+A new code never matches a live or remembered one, so a remembered code always means the device it paired.
+
 **Conflicting claims.** There is one admin, so no claim can conflict with another owner's. The only conflict is a code whose device was removed after it paired: `409 pairing_code_used`. That is the "conflicting claim" in the [[Device Connection and Pairing Flow]], #104 and #107.
 
 Codes are secrets while they're live: the server never logs them, as with the device secret ([[Device Connection Protocol]] section 8).
@@ -316,8 +318,8 @@ Codes are secrets while they're live: the server never logs them, as with the de
 **Order of checks.** The first failing check decides the response:
 
 1. Origin (section 4): `403 forbidden_origin`.
-2. Attempts per client (below): `429 too_many_requests`.
-3. Session: `401 unauthenticated`.
+2. Session: `401 unauthenticated`.
+3. Attempts per client (below): `429 too_many_requests`.
 4. Content type: `415`.
 5. Body over 4 KB: `413` (section 3).
 6. Field rules: `400 validation_failed`.
@@ -330,7 +332,7 @@ Codes are secrets while they're live: the server never logs them, as with the de
 | --- | --- | --- |
 | Claim attempts per client | 10 per minute | `Devices:ClaimAttemptsPerMinute` |
 
-Every attempt counts, whether it succeeds or not. It is counted separately from setup and login, and it tells clients apart the same way (section 4, behind Tailscale Funnel).
+Every signed-in attempt counts, whether it succeeds or not. Requests without a session are answered `401` before the limit and don't count, so nobody can use up the admin's attempts without signing in, even where every client shares one limit (section 4, behind Tailscale Funnel). It is counted separately from setup and login, and it tells clients apart the same way (section 4, behind Tailscale Funnel).
 
 ### `GET /api/devices`
 
@@ -434,7 +436,7 @@ Order of checks: Origin `403`, session `401`, `404`, `429`, then `200`.
 | Early state checks | Setup's `409 setup_already_completed` and login's `409 setup_required` are answered before the body is read |
 | Password-check slots | Taken only around hashing, after the body is read |
 
-## Decisions (2026-11-06, pending backend review)
+## Decisions (2026-11-06)
 
 | Decision | Chosen |
 | --- | --- |
@@ -445,7 +447,8 @@ Order of checks: Origin `403`, session `401`, `404`, `429`, then `200`.
 | Claim retries | Used and expired codes are remembered for at least an hour (until a restart); a used code returns the same device. New server work in #104: today `PairingCodes` forgets a code as soon as it is used or expires |
 | Conflicting claims | One admin, so the only conflict is a used code whose device was removed: `409 pairing_code_used` |
 | Error titles | The new codes' `title`s say what to do next and are shown as-is |
-| Claim limit | 10 attempts per client per minute, counted separately from setup and login |
+| Claim limit | 10 signed-in attempts per client per minute, counted separately from setup and login and checked after the session |
+| New codes | Never match a live or remembered code. New server work in #104 alongside claim retries |
 | Removal | `DELETE` revokes even while offline; `404 device_not_found` for a missing or already removed device |
 | Test notification | `200` with `outcome` (`delivered`, `offline`, `no_answer`, `rejected`); one waiting per device, otherwise `429` |
 | Codes table | Adds the `too_many_requests` row that section 4 already used |
