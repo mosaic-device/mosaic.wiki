@@ -1,4 +1,4 @@
-> **Draft for review — 2026-11-02.** Defines the protocol for [#59](https://github.com/mosaic-device/mosaic/issues/59) on top of the [[Device Connection and Pairing Flow]] (#57). That flow was approved when #57 closed on 2026-11-04. This page is proposed until the firmware and backend owners review it. The schema below is implemented in [PR #120](https://github.com/mosaic-device/mosaic/pull/120), pending review; see [section 9](#9-issue-status).
+> **Approved — 2026-11-06.** Defines the protocol for [#59](https://github.com/mosaic-device/mosaic/issues/59) on top of the [[Device Connection and Pairing Flow]] (#57). The firmware review approved it on #59, and the schema below merged to `main` in [PR #120](https://github.com/mosaic-device/mosaic/pull/120); see [section 9](#9-issue-status). Change it only through a reviewed PR that updates this page too.
 
 This page says what the device and server send each other to connect, pair and reconnect. It does not repeat why the flow works that way or what the owner sees; those are in #57 and #56.
 
@@ -184,14 +184,14 @@ Implementation notes:
 
 ## 9. Issue status
 
-Publishing this page covers only the protocol-document item of #59, and only after review.
+#59 closed when PR #120 merged on 2026-11-06.
 
 | #59 done-when | Status |
 | --- | --- |
-| Schema defines the outcomes | **In review** on `feat/59-connection-protocol`: section 2 exactly; `buf lint` passes. |
-| C and C# bindings regenerated | **In review.** Regenerated from clean directories with `pnpm generate-protos`; the **Generated code** CI job checks reproducibility. |
-| Cross-language golden frames in CI | **In review.** 14 frames in `platform/packages/protocols/testdata/frames.txt`, checked by the **.NET** and **Firmware host checks** jobs. |
-| Protocol document | **This page,** pending review. |
+| Schema defines the outcomes | **Done.** Section 2 exactly, on `main`; `buf lint` passes. |
+| C and C# bindings regenerated | **Done.** Regenerated from clean directories with `pnpm generate-protos`; the **Generated code** CI job checks reproducibility. |
+| Cross-language golden frames in CI | **Done.** 14 frames in `platform/packages/protocols/testdata/frames.txt`, checked by the **.NET** and **Firmware host checks** jobs. |
+| Protocol document | **Done.** This page, approved in the firmware review. |
 
 ### Golden-frame plan
 
