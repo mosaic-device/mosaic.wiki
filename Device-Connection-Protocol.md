@@ -9,14 +9,15 @@ This page says what the device and server send each other to connect, pair and r
 
 - The device opens its saved `wss://` URL exactly as entered, normally `wss://<host>/ws/device`, after validating the certificate chain and hostname. There is no `ws://` or insecure fallback.
 - Each WebSocket **binary** message holds exactly one protobuf envelope: `DeviceToBackendEnvelope` from the device, `BackendToDeviceEnvelope` from the server. Compression is off.
-- Size limits come from the generated nanopb `_size` constants. With the schema in section 2 they are:
+- **Frame limits are fixed numbers, part of protocol version 1.** They are deliberately larger than any message today, so a field added under section 7 still fits an older peer's buffer and gets skipped as unknown, instead of the frame being refused before it is read:
 
-| Direction | Largest frame | Over the limit |
-| --- | --- | --- |
-| Device → server | 42 bytes | Server closes with `1009` |
-| Server → device | 18 bytes | Device closes and reconnects with backoff |
+| Direction | Frame limit | Largest message today | Over the limit |
+| --- | --- | --- | --- |
+| Device → server | 512 bytes | 69 bytes (a full `notification_receipt`) | Server closes with `1009` |
+| Server → device | 4,096 bytes | 1,270 bytes (a full `notification`) | Device closes and reconnects with backoff |
 
-#102 raises the server → device limit, and this table must change with it.
+- Each side accepts any frame up to its limit and leaves field checks to the decoder: nanopb still rejects a known field over its `max_size`, and the server still checks each field against its nanopb limit.
+- Each generated nanopb `_size` must stay at or under its frame limit, and both sides check this at build or test time. A schema change that would go over it needs a version bump (section 7). The limits never go down.
 
 - The server ignores cookies on this route and rejects any upgrade that has an `Origin` header with `403`. The device sends none, and this stops a web page from using up pending pairing slots.
 
@@ -159,13 +160,13 @@ Pings run on pending connections too, so the server can free a pending slot. All
 Implementation notes:
 
 - **Server:** `WebSocketAcceptContext` has `KeepAliveInterval` and `KeepAliveTimeout`. Confirmed on .NET 10.
-- **Firmware:** `esp_websocket_client` isn't a dependency yet, so #110 adds it. Size its receive buffer from the generated `BackendToDeviceEnvelope_size`, not a fixed number, and check that a frame always reaches the decoder whole.
+- **Firmware:** `esp_websocket_client` isn't a dependency yet, so #110 adds it. Size its receive buffer to the 4,096-byte frame limit, check at compile time that `BackendToDeviceEnvelope_size` fits in it, and check that a frame always reaches the decoder whole.
 
 ## 7. Version behavior
 
 - `protocol_version` is the version on the wire. It is **1**. The protobuf package name, `mosaic.device.v1`, isn't sent and doesn't change the wire format.
 - **No version bump** for adding a field or a new `oneof` case. Both sides must tolerate them: unknown fields are skipped, and **after `paired`** an envelope with an unknown or empty payload is ignored and the connection stays up. Before `paired`, section 3 item 4 applies instead.
-- **Bump the version** when a field changes meaning, a required field is added, or the ordering in section 3 changes.
+- **Bump the version** when a field changes meaning, a required field is added, the ordering in section 3 changes, or a message could outgrow its frame limit (section 1).
 - The server keeps a list of supported versions. For the MVP that is `{1}`. Dropping a version gives older devices "update required".
 - **Never change:** `connect` (field 1), `DeviceConnect.protocol_version`, `rejected` (field 3) and `ConnectionRejected.reason`. A future server needs these to tell an old device to update.
 - From this schema on, keep existing field numbers and Nanopb limits, as the [protocols README](https://github.com/mosaic-device/mosaic/blob/main/platform/packages/protocols/README.md) already says. Reserve the number of any removed field.
@@ -221,7 +222,7 @@ Separately, `buf.yaml` has a `breaking` rule set, but CI runs only `buf lint`. A
 
 ## 10. Review
 
-- [ ] Firmware reviewer: @JaDiZa — ordering, rejection behavior, timing and buffer limits.
+- [x] Firmware reviewer: @JaDiZa — ordering, rejection behavior, timing and buffer limits. Approved on #59, 2026-11-06; the fixed frame limits in section 1 answer the buffer question raised there.
 - [ ] Backend reviewer: Dylan / @lewisengr — validation, connection replacement, keep-alive and secret handling.
 
 Decisions to confirm in review:
@@ -231,6 +232,7 @@ Decisions to confirm in review:
 3. A revoked device creates a new secret and asks for a code straight away, as #111 requires. The server must keep the revoked hash so the old secret can't return.
 4. `UNSUPPORTED_VERSION` stops retrying until reboot, because the [[Input Contract]] gives that screen no controls.
 5. `SERVER_BUSY` is added beyond the #57 outcomes, because #103 limits pending connections and that limit can only apply after the upgrade.
+6. Fixed frame limits with headroom (512 bytes up, 4,096 down) rather than the generated sizes, so adding a field never makes an older peer refuse the frame (section 1).
 
 ## References
 

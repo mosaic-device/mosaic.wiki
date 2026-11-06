@@ -44,14 +44,12 @@ Notification notification = 4;
 NotificationReceipt notification_receipt = 2;
 ```
 
-Frame size limits, from the generated nanopb `_size` constants:
+Largest messages, from the generated nanopb `_size` constants. Both fit the fixed frame limits in [[Device Connection Protocol]] section 1:
 
-| Direction | Largest frame | Was |
+| Direction | Largest message | Frame limit |
 | --- | --- | --- |
-| Device → server | 69 bytes (a full receipt) | 42 bytes |
-| Server → device | 1,270 bytes (a notification with every field full) | 18 bytes |
-
-The [[Device Connection Protocol]] section 1 table changes with these when the schema is committed.
+| Device → server | 69 bytes (a full receipt) | 512 bytes |
+| Server → device | 1,270 bytes (a notification with every field full) | 4,096 bytes |
 
 **Left out on purpose.** Actions wait for M4. A link is useless on a device that can't open one. An icon or category isn't needed while the title says what happened ("Build failed"). Each can be added later as a new field without breaking either side.
 
