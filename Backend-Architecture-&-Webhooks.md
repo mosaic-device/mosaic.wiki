@@ -7,8 +7,8 @@
 ## Overview
 
 - **One backend process** ("Platform Service" in our architecture diagram): ASP.NET Core Minimal APIs on .NET 10, built so it can be published with Native AOT, using **SQLite** for storage. It serves the admin app, the device WebSocket, webhook endpoints, and the integration workers.
-- **For now it runs on a teammate's laptop in Docker.** One `docker compose up` gives everyone, including the firmware pair, a working backend without installing .NET. The same image can move to a cloud VM later; only the URL changes.
-- **The device only accepts a `wss://` backend URL** (provisioning ADR 0001: the setup portal rejects anything else). A laptop backend therefore needs a **public HTTPS tunnel** in front of it (section 4.4). We recommend **Tailscale Funnel**: it's $0, gives a stable hostname, and needs no domain (comparison with Cloudflare Tunnel in 4.5). The same tunnel also delivers GitHub webhooks, so one setup solves both problems.
+- **For now it runs on a teammate's laptop.** `pnpm server:dev:funnel` starts it behind Tailscale Funnel (see the [server README](https://github.com/mosaic-device/mosaic/blob/main/platform/apps/server/README.md#reach-the-server-from-a-device)). Hosting it anywhere else is out of scope for now; `Dockerfile.aot` builds an image that could move to a cloud VM later, and only the URL would change.
+- **The device only accepts a `wss://` backend URL** (provisioning ADR 0001: the setup portal rejects anything else). A laptop backend therefore needs a **public HTTPS tunnel** in front of it (section 4.4). We use **Tailscale Funnel**: it's $0, gives a stable hostname, and needs no domain (comparison with Cloudflare Tunnel in 4.5). The same tunnel also delivers GitHub webhooks, so one setup solves both problems.
 - **Only one of our three services needs inbound webhooks:**
 
   | Service | How events reach us | Works on a laptop behind NAT? |
@@ -292,7 +292,7 @@ GitHub won't let you approve your own PR, so the demo needs a **second GitHub ac
 
 ## 4. Where the backend and database live (for now: a laptop + Docker)
 
-**Today in the repo:** no Dockerfile or compose file yet. Containerizing is #49 (*Docker image and staging deployment*), and the hosting decision is #38. The sketches below are the proposed shape for those issues.
+**Today in the repo:** `Dockerfile.aot` builds the server's Linux Native AOT image; there's no compose file. Day to day, the server runs directly on the laptop with `pnpm server:dev:funnel`. The hosting decision is in 4.5. The compose sketch below is a possible shape if we containerize the laptop setup.
 
 ### 4.1 What runs where
 
@@ -319,7 +319,7 @@ GitHub won't let you approve your own PR, so the demo needs a **second GitHub ac
   - To inspect or back up: `docker compose exec mosaic-server sqlite3 /data/mosaic.db` (if sqlite3 is in the image), or copy it out with `docker compose cp mosaic-server:/data/mosaic.db ./backup.db`.
 - **Ports:** map host `5000` → container `8080` (the default HTTP port in .NET 10 container images). Port 5000 matches the repo's existing conventions: `pnpm server:dev` and the admin `vite.config.ts` proxy of `/api` and `/ws` to `localhost:5000`. Frontend development works unchanged against the container.
 
-### 4.2 Dockerfile and compose file (sketches for #49)
+### 4.2 Dockerfile and compose file (sketches)
 
 The image has to reproduce the repo's publish recipe: **build the admin app, copy it into `wwwroot/`, then `dotnet publish`**. `scripts/smoke-server.py` can run against the published output as a container smoke test.
 
@@ -381,14 +381,18 @@ Both use the same port (5000), so the device and admin app don't care which one 
 
 | Option | How | Pros | Cons |
 | --- | --- | --- | --- |
-| **A. Public HTTPS tunnel** (recommended) | A tunnel agent on the laptop gives a public `https://` hostname → `localhost:5000`. Provision the device with `wss://<tunnel-host>/ws/device`. We use **Tailscale Funnel** (stable `*.ts.net` name, $0; see 4.5 for why not Cloudflare Tunnel). | Valid public TLS certificate, which the ESP32 trusts through ESP-IDF's CA certificate bundle. Works on **any** network, including campus Wi-Fi with client isolation. **Also delivers GitHub webhooks** (4.6). Same `wss://` shape as the future cloud deployment. | Device traffic goes out to the internet and back (fine at this scale). Needs a stable hostname, or you re-provision when it changes. Exposes the laptop's port 5000 publicly, so auth on every endpoint and webhook signature checks are mandatory. Verify WebSocket stability over Funnel with real hardware in the #38 spike. |
-| **B. Allow `ws://` for development builds** | The firmware pair adds a dev-only Kconfig switch that relaxes the `wss://` check; provision `ws://<laptop-LAN-IP>:5000/ws/device`. | No third-party service; lowest latency. | Changes a firmware decision (needs the firmware pair and an ADR amendment). Same-network only (campus Wi-Fi isolation blocks it, so a hotspot or travel router is needed). The `DeviceConnect` secret travels unencrypted on the LAN. Windows Firewall rule for TCP 5000; the IP changes between networks. |
+| **A. Public HTTPS tunnel** (chosen) | A tunnel agent on the laptop gives a public `https://` hostname → `localhost:5000`. Provision the device with `wss://<tunnel-host>/ws/device`. We use **Tailscale Funnel** (stable `*.ts.net` name, $0; see 4.5 for why not Cloudflare Tunnel). | Valid public TLS certificate, which the ESP32 trusts through ESP-IDF's CA certificate bundle. Works on **any** network, including campus Wi-Fi with client isolation. **Also delivers GitHub webhooks** (4.6). Same `wss://` shape as the future cloud deployment. | Device traffic goes out to the internet and back (fine at this scale). Needs a stable hostname, or you re-provision when it changes. Exposes the laptop's port 5000 publicly, so auth on every endpoint and webhook signature checks are mandatory. Verify WebSocket stability over Funnel with real hardware on the board (#110). |
+| **B. Allow `ws://` for development builds** (rejected) | The firmware pair adds a dev-only Kconfig switch that relaxes the `wss://` check; provision `ws://<laptop-LAN-IP>:5000/ws/device`. | No third-party service; lowest latency. | Changes a firmware decision (needs the firmware pair and an ADR amendment). Same-network only (campus Wi-Fi isolation blocks it, so a hotspot or travel router is needed). The `DeviceConnect` secret travels unencrypted on the LAN. Windows Firewall rule for TCP 5000; the IP changes between networks. |
 
-Either way: the URL path is **`/ws/device`** (match it in the portal's placeholder, currently `wss://example.com/device`), the URL is never hardcoded, and the laptop must stay awake ("never sleep when plugged in" for demos).
+**Option B is rejected:** it sends the device secret unencrypted and would reverse the TLS-only rule approved in #57 and #59. Keeping `wss://` on the local network with a team certificate authority built into the firmware was also considered; it works without internet access, but adds key and certificate management that Funnel avoids.
+
+**The device's Wi-Fi needs direct internet access.** Networks with a sign-in page or a username login, like most campus Wi-Fi, won't work; a phone hotspot or home Wi-Fi does. The device and the laptop don't need to share a network.
+
+The URL path is **`/ws/device`** (match it in the portal's placeholder, currently `wss://example.com/device`), the URL is never hardcoded, and the laptop must stay awake ("never sleep when plugged in" for demos).
 
 ### 4.5 Choosing the tunnel: Tailscale Funnel vs Cloudflare Tunnel
 
-> **Decision (proposed for the #38 ADR): use Tailscale Funnel.** Revisit if we buy a domain or move to the cloud (4.7).
+> **Decision (2026-11-09): use Tailscale Funnel.** The server runs on a laptop; the device reaches it at `wss://<machine>.<tailnet>.ts.net/ws/device` from any network with direct internet access. Hosting elsewhere is out of scope for now; revisit if we buy a domain or move to the cloud (4.7).
 
 Both are *reverse tunnels*: a small agent on the laptop opens an **outbound** connection to the provider's edge, and the provider gives us a public HTTPS hostname that forwards to `http://localhost:5000`. Neither needs router port-forwarding or a public IP, and both terminate TLS with a publicly trusted certificate, which is what the ESP32's `wss://` requirement needs.
 
@@ -427,18 +431,9 @@ Both are *reverse tunnels*: a small agent on the laptop opens an **outbound** co
 
 **When to switch to Cloudflare Tunnel:** if we buy a domain (about $10/yr; check whether the GitHub Student Developer Pack currently includes one), or when we move to a cloud VM. A domain-backed hostname survives every hosting change without re-provisioning the device.
 
-**Setup sketch (demo laptop):**
+**Setup:** the one-time Tailscale setup is in [`docs/setup.md`](https://github.com/mosaic-device/mosaic/blob/main/docs/setup.md#tailscale), and running the server behind Funnel is in the [server README](https://github.com/mosaic-device/mosaic/blob/main/platform/apps/server/README.md#reach-the-server-from-a-device).
 
-```bash
-# 1. Install Tailscale (https://tailscale.com/download) and sign in
-# 2. In the Tailscale admin console, enable HTTPS certificates and allow Funnel for this machine
-# 3. With the backend running on port 5000:
-tailscale funnel 5000
-# Prints the public URL, e.g. https://mosaic-demo.tail1234.ts.net
-# 4. Provision the device with: wss://mosaic-demo.tail1234.ts.net/ws/device
-```
-
-Pricing and plan limits change often; re-check Tailscale's and Cloudflare's current pricing pages when writing the #38 ADR.
+Pricing and plan limits change often; re-check Tailscale's and Cloudflare's current pricing pages before relying on them.
 
 ### 4.6 Getting GitHub webhooks to a laptop
 
@@ -449,7 +444,7 @@ GitHub can't reach `localhost`. Options:
 | **Same Tailscale Funnel URL as the device** (option A, 4.5) | Register `https://<tunnel-host>/api/webhooks/github/<connectionId>` as the webhook URL; the backend's auto-registration does this | The real flow end to end, and the demo | Hostname must stay stable or webhooks need re-registering (auto-registration handles it on reconnect). |
 | **`gh webhook forward`** (GitHub CLI extension `cli/gh-webhook`) | `gh webhook forward --repo=<test repo you admin> --events=pull_request,pull_request_review,workflow_run --url=http://localhost:5000/api/webhooks/github/<id>` | Quick local development without a tunnel | Needs repo admin; forwards only while the command runs; one developer at a time per repo. Use a throwaway test repo, not `mosaic-device/mosaic`. |
 | **Polling fallback** | GitHub adapter polls with ETags | Safety net on any network | Up to ~60 s delay instead of instant. |
-| **Cloud VM** (later) | Same Docker image on a small VM with Caddy for HTTPS | Staging/demo once the hosting decision (#38) lands | Costs ~$5/mo or student credits. |
+| **Cloud VM** (later) | Same Docker image on a small VM with Caddy for HTTPS | If we move off the laptop (4.7) | Costs ~$5/mo or student credits. |
 
 **Recommendation:** use **one Tailscale Funnel hostname** (4.5) for both the device and GitHub webhooks. It satisfies the firmware's `wss://` rule and webhook delivery at the same time, for $0. Keep the **polling fallback** so a tunnel hiccup during the Dec 18 demo degrades to a short delay instead of a failure.
 
@@ -506,13 +501,13 @@ sequenceDiagram
 
 ## 7. Open decisions
 
-- [ ] Hosting for staging/demo: stay on the laptop, or a small cloud VM? (#38)
-- [ ] Confirm Tailscale Funnel (4.5) in the #38 ADR, versus a dev-only `ws://` firmware switch (needs the firmware pair, ADR 0001). Choose the demo laptop and its Tailscale machine name.
+- [x] Hosting for staging/demo: stay on the laptop (4.5).
+- [x] Tailscale Funnel versus a dev-only `ws://` firmware switch: Funnel (4.4, 4.5).
 - [ ] GitHub CI signal: `workflow_run` vs `check_suite` (whichever the demo repo's Actions emit most cleanly).
 - [ ] Polling interval and whether the admin app can change it.
 - [ ] Data access: hand-written ADO.NET vs Dapper.AOT.
 - [ ] Do we enable `PublishAot` now (catch issues early) or after M2?
-- [ ] Which laptop is the "demo server," and the demo network (the tunnel works on any network; a hotspot or travel router is only needed for option B).
+- [ ] Which laptop is the "demo server" and its Tailscale machine name, and the demo network (any Wi-Fi with direct internet access, such as a phone hotspot).
 
 ---
 
