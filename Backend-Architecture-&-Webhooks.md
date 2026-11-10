@@ -386,7 +386,7 @@ Both use the same port (5000), so the device and admin app don't care which one 
 
 **Option B is rejected:** it sends the device secret unencrypted and would reverse the TLS-only rule approved in #57 and #59. Keeping `wss://` on the local network with a team certificate authority built into the firmware was also considered; it works without internet access, but adds key and certificate management that Funnel avoids.
 
-**The device's Wi-Fi needs direct internet access.** Networks with a sign-in page or a username login, like most campus Wi-Fi, won't work; a phone hotspot or home Wi-Fi does. The device and the laptop don't need to share a network.
+**The device's Wi-Fi needs direct internet access.** An open network or one with a password works, including our campus Wi-Fi, a phone hotspot or home Wi-Fi; networks with a sign-in page or a username login don't. The device and the laptop don't need to share a network.
 
 The URL path is **`/ws/device`** (match it in the portal's placeholder, currently `wss://example.com/device`), the URL is never hardcoded, and the laptop must stay awake ("never sleep when plugged in" for demos).
 
@@ -507,7 +507,7 @@ sequenceDiagram
 - [ ] Polling interval and whether the admin app can change it.
 - [ ] Data access: hand-written ADO.NET vs Dapper.AOT.
 - [ ] Do we enable `PublishAot` now (catch issues early) or after M2?
-- [ ] Which laptop is the "demo server" and its Tailscale machine name, and the demo network (any Wi-Fi with direct internet access, such as a phone hotspot).
+- [ ] Which laptop is the "demo server" and its Tailscale machine name, and the demo network (any Wi-Fi with direct internet access, such as campus Wi-Fi or a phone hotspot).
 
 ---
 
