@@ -8,7 +8,7 @@ Design files, checks and ordering steps live in the repository: [`hardware/pcb/`
 
 ## Fitting
 
-- The 2 × 10 male header (J1) is on the underside and plugs into the Waveshare's female socket at pins 1–20.
+- The 2 × 10 male header (J1) is on the underside and plugs into the Waveshare's female socket at pins 1–20. You solder it yourself; see [Assembly](#assembly).
 - Pin 1 is the square pad, marked `1` on the top. It goes at the end of the Waveshare header nearest the corner mounting hole, with the 5V row nearest the board edge. The carrier then lies over the Waveshare board toward its middle.
 - Nothing else is on the underside. Every other part is on the top.
 - The speaker stays on the Waveshare board's own connector.
@@ -44,7 +44,15 @@ Every pin is labelled on the board, and a triangle marks each connector's pin 1.
 | 220Ω data resistors                 | 330Ω                                        |
 | No LED supply protection            | 1.1A resettable fuse                        |
 | Bulk capacitor proposed: 1000µF     | Two 22µF ceramics, about 1.25 mm tall       |
-| Hand soldered                       | Assembled entirely by JLCPCB                |
+| Hand soldered                       | JLCPCB assembles all but the header         |
+
+## Assembly
+
+- JLCPCB places every part except J1, using **Economic PCBA** on the top side: the resistors, capacitors, fuse, buffers and the four JST connectors.
+- You solder **J1** on the underside: plastic against the board, short pin ends through to the top, long ends pointing down, pin 1 in the square pad. Any 2.54 mm 2 × 10 male header works, such as LCSC C124359; get a couple of spares.
+- Why: placing an underside part needs Standard PCBA. For 5 boards that quoted **$102.25** against **$27.75** for Economic without J1 (November 2026), for 20 easy joints.
+
+The repository's export writes the BOM and placement files for this split, with JLCPCB's part rotations already corrected; the ordering steps are in [`hardware/pcb/`](https://github.com/mosaic-device/mosaic/tree/main/hardware/pcb).
 
 ## Revisions
 
