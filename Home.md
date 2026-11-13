@@ -21,7 +21,8 @@ Welcome to the **Mosaic** wiki! Mosaic is an embedded developer dashboard: an ES
 - [[Notification Delivery Protocol]]: issue #102 (draft), sending a notification to a device and its receipt
 
 ## Hardware
-- [[Hardware Wiring and Power]]: parts, pin connections, power plan and pre-PCB checks
+- [[Hardware Wiring and Power]]: parts, pin connections, power plan and pre-order checks
+- [[Carrier PCB]]: the board that connects the encoder, light sensor and LEDs to the header
 
 
 ## Links
