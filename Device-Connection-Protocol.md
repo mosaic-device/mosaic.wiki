@@ -20,6 +20,8 @@ This page says what the device and server send each other to connect, pair and r
 - Each generated nanopb `_size` must stay at or under its frame limit, and both sides check this at build or test time. A schema change that would go over it needs a version bump (section 7). The limits never go down.
 
 - The server ignores cookies on this route and rejects any upgrade that has an `Origin` header with `403`. The device sends none, and this stops a web page from using up pending pairing slots.
+- **Handshake limit.** The server limits how many connections may be waiting for their handshake reply at once (`Devices:MaxHandshakes`, 64 by default). Past it, the upgrade gets HTTP `503` before the WebSocket opens. That is a failed upgrade under section 5: the device keeps its credential and retries with backoff. A connection's place is freed once it has `paired` or `pairing_pending`, or when it ends.
+- **Upgrade credential (optional).** A device with a saved credential for this server URL may send it on the upgrade as `Mosaic-Device-Credential: <secret as 64 hex digits>`, over verified TLS only and never in the URL. If that secret is paired, the device has a seat of its own, one handshake at a time per credential, and gets in while anonymous clients fill the limit. An unknown or revoked secret waits with everyone else. When the header is present, `connect` must carry the same secret, or the server sends `rejected` with `MALFORMED_REQUEST` and closes with `1008`. A malformed or repeated header gets `400`. A device without a saved credential sends no header and pairs as before.
 
 ## 2. Schema
 
@@ -175,7 +177,7 @@ Implementation notes:
 
 | Value | Where it lives | Rule |
 | --- | --- | --- |
-| Device secret | Device: persisted with the server URL, separate from provisioning settings. In transit: `auth_secret`, verified TLS only. | 32 random bytes from a CSPRNG, saved before first send and sent as-is. |
+| Device secret | Device: persisted with the server URL, separate from provisioning settings. In transit: `auth_secret`, and optionally the `Mosaic-Device-Credential` upgrade header (section 1), verified TLS only. | 32 random bytes from a CSPRNG, saved before first send and sent as-is. Never put it in the URL or log the upgrade header. |
 | Secret hash | Server: SQLite | SHA-256 of the 32 bytes. Used for lookup. No plain copy is stored. |
 | Pairing code | Server memory; device RAM and screen | Anyone holding a live code can claim the device. Single use, ten minutes, rate-limited at claim. About 40 bits of randomness, so the rate limit is what protects it. Keep it out of logs. |
 | Wi-Fi credentials | Device only | Never sent to the server. |
@@ -233,6 +235,7 @@ Decisions to confirm in review:
 4. `UNSUPPORTED_VERSION` stops retrying until reboot, because the [[Input Contract]] gives that screen no controls.
 5. `SERVER_BUSY` is added beyond the #57 outcomes, because #103 limits pending connections and that limit can only apply after the upgrade.
 6. Fixed frame limits with headroom (512 bytes up, 4,096 down) rather than the generated sizes, so adding a field never makes an older peer refuse the frame (section 1).
+7. **Added for [#133](https://github.com/mosaic-device/mosaic/issues/133), firmware review pending on [#163](https://github.com/mosaic-device/mosaic/issues/163):** the handshake limit and the optional upgrade credential (section 1). The header carries the same secret as `connect`, so it exposes nothing new over verified TLS. A challenge or signed proof would need a round trip before the upgrade. The server implements it; the firmware sends it under #163.
 
 ## References
 
