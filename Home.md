@@ -19,6 +19,7 @@ Welcome to the **Mosaic** wiki! Mosaic is an embedded developer dashboard: an ES
 - [[Device Connection and Pairing Flow]]: issue #57 (draft), pairing, reconnect, failure outcomes and credentials
 - [[Device Connection Protocol]]: issue #59 (draft), frames, ordering, version behavior and secrets
 - [[Notification Delivery Protocol]]: issue #102 (draft), sending a notification to a device and its receipt
+- [[GitHub Integration]]: M4, issue #184 (draft), connecting GitHub, which activity notifies, and actions from the device
 
 ## Hardware
 - [[Hardware Wiring and Power]]: parts, pin connections, power plan and pre-order checks

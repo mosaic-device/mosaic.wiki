@@ -246,6 +246,9 @@ app.MapPost("/api/webhooks/github/{connectionId}", async (
 
 ### 3.4 GitHub specifics
 
+> **Superseded for GitHub:** M4 polls GitHub's notifications with a device-flow OAuth token instead of receiving webhooks. See [[GitHub Integration]]. The webhook pipeline below stays as a reference for services that do push webhooks.
+
+
 **Connecting (admin app → backend):**
 1. The user pastes a **fine-grained PAT** and picks repos. *Test connection* calls `GET /user` and stores the login, which drives the "is this for me?" filter.
 2. The backend generates a random webhook secret, stores it **encrypted**, and **creates the repo webhook through the API** (`POST /repos/{owner}/{repo}/hooks`) with the public URL and the events below. On disconnect it deletes the webhook.
@@ -436,6 +439,9 @@ Both are *reverse tunnels*: a small agent on the laptop opens an **outbound** co
 Pricing and plan limits change often; re-check Tailscale's and Cloudflare's current pricing pages before relying on them.
 
 ### 4.6 Getting GitHub webhooks to a laptop
+
+> **Superseded for GitHub:** M4 polls GitHub's notifications with a device-flow OAuth token instead of receiving webhooks. See [[GitHub Integration]]. The webhook pipeline below stays as a reference for services that do push webhooks.
+
 
 GitHub can't reach `localhost`. Options:
 
