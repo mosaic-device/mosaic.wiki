@@ -1,4 +1,4 @@
-> **Draft — 2026-11-17.** The design for M4 (GitHub integration), confirmed and reviewed in [#184](https://github.com/mosaic-device/mosaic/issues/184); built in #185–#197. Replaces the GitHub parts of [[Backend Architecture & Webhooks]] (§3.2–3.4 and §4.6): Mosaic polls GitHub's notifications instead of receiving webhooks. Section 8 lists what a short spike must confirm before the server work starts.
+> **Draft — 2026-11-17.** The design for M4 (GitHub integration), confirmed and reviewed in [#184](https://github.com/mosaic-device/mosaic/issues/184); built in #185–#191 and #193–#197. Later work: #192 (Re-run) and #198 (the other notifications). Replaces the GitHub parts of [[Backend Architecture & Webhooks]] (§3.2–3.4 and §4.6): Mosaic polls GitHub's notifications instead of receiving webhooks. Section 8 lists what a short spike must confirm before the server work starts.
 
 This page says how the owner connects GitHub, how the server learns about activity, which activity becomes a notification on the device, which actions the owner can take from the device, and how the device shows all of it. How notifications travel to the device is in [[Notification Delivery Protocol]]; how the device navigates is in the [[Device Experience Spec]].
 
@@ -9,8 +9,8 @@ This page says how the owner connects GitHub, how the server learns about activi
 | How the owner connects | GitHub's **device flow**: the admin app shows a code, the owner enters it on github.com |
 | What they authorize | One **OAuth app** registered once under `mosaic-device`, shared by every Mosaic server |
 | How events arrive | The server **polls the owner's GitHub notifications**, at the interval GitHub asks for (normally 60 s) |
-| What notifies | Review requests, reviews and comments on the owner's PRs, mentions, failed CI, merged/closed PRs, assignments |
-| Actions | **Approve** on a review request; **Re-run failed jobs** on a failed build, if the spike shows it's reliable |
+| What notifies | **In M4:** review requests and failed CI. **Later (#198):** reviews and comments on the owner's PRs, mentions, merged/closed PRs, assignments |
+| Actions | **In M4:** Approve on a review request. **Later (#192):** Re-run failed jobs on a failed build |
 | Device | Notifications one at a time, oldest first; short plain text; action progress and result on the detail screen |
 
 ## 2. Why polling, not webhooks
@@ -71,13 +71,15 @@ The admin app's connect screen links to this list.
 
 `source` is always `GitHub`. Text is plain: Markdown, links, images and code blocks are removed and whitespace is collapsed. Titles fit the protocol's 127 bytes; text is cut at a word boundary to about 280 characters, so it fits the detail screen without scrolling. Both end with `…` when cut.
 
+**M4 sends `review_requested` and failed `ci_activity`.** The other rows are #198, and Re-run is #192; they're specified here so that work is ready to pick up.
+
 | GitHub reason | What happened | Title | Text | Priority | Action |
 | --- | --- | --- | --- | --- | --- |
 | `review_requested` | Someone asked the owner to review a PR | Review requested: *PR title* | *author* · *repo*#*n* | NORMAL | Approve |
 | `author` + new review | Someone reviewed the owner's PR | Approved: *PR title* / Changes requested: *PR title* | *reviewer* · *repo*#*n*, then the start of the review comment | NORMAL | — |
 | `comment`, or `author` + new comment | Someone commented on the owner's PR or issue | *person* commented on *title* | Start of the comment | NORMAL | — |
 | `mention`, `team_mention` | The owner or their team was mentioned | *person* mentioned you in *title* | Start of the comment | NORMAL | — |
-| `ci_activity`, failed | A workflow run the owner triggered failed | Build failed: *workflow* | *repo* · *branch* | HIGH | Re-run failed jobs |
+| `ci_activity`, failed | A workflow run the owner triggered failed | Build failed: *workflow* | *repo* · *branch* | HIGH | Re-run failed jobs (later, #192) |
 | `state_change` on the owner's PR | Someone else merged or closed it | Merged: *PR title* / Closed: *PR title* | *person* · *repo*#*n* | NORMAL | — |
 | `assign` | The owner was assigned an issue or PR | Assigned: *title* | *repo*#*n* | NORMAL | — |
 
@@ -94,7 +96,7 @@ Notifications are kept until a device confirms them and resent after it reconnec
 | Action | Offered on | Needs confirmation | What the server does | Success shows |
 | --- | --- | --- | --- | --- |
 | Approve | Review requested | Yes: two presses within 10 s ([[Input Contract]]) | Submits an approving review as the owner | Approved ✓ |
-| Re-run failed jobs | Build failed | No | Re-runs only the failed jobs of that run | Re-run started ✓ |
+| Re-run failed jobs (later, #192) | Build failed | No | Re-runs only the failed jobs of that run | Re-run started ✓ |
 
 **Failures** come back with a short reason the device shows as is:
 
@@ -109,7 +111,7 @@ Notifications are kept until a device confirms them and resent after it reconnec
 - A device can only act on its owner's notifications.
 - One action at a time per notification; a repeated request never acts twice.
 - A result that doesn't arrive in time is shown as a failure, never left spinning.
-- Re-run is only offered if the spike shows the server can tell exactly which run failed. Otherwise "Build failed" has no action in M4.
+- In M4, "Build failed" has no action. Re-run (#192) needs the server to tell exactly which run failed.
 
 ## 7. On the device
 
@@ -136,14 +138,19 @@ These extend #112's incoming and detail screens.
 ## 8. To confirm in a spike
 
 1. A token from the device flow can read the Notifications API. GitHub's docs only mention classic personal access tokens. If it can't, the owner pastes a classic token instead; nothing else on this page changes.
-2. From a notification and a few follow-up requests, the server can tell an approval from a changes-requested review, and which comment is newest.
-3. From a `ci_activity` notification, the server can find exactly which workflow run failed. If not, Re-run leaves M4.
-4. How quickly notifications appear after the activity on GitHub, measured a few times.
+2. How quickly notifications appear after the activity on GitHub, measured a few times.
 
 The results are recorded here.
 
+Later work has its own questions, answered when it starts:
+
+- For #198: from a notification and a few follow-up requests, can the server tell an approval from a changes-requested review, and which comment is newest?
+- For #192: from a `ci_activity` notification, can the server find exactly which workflow run failed?
+
 ## 9. Not in M4
 
+- Notifications for reviews, comments, mentions, merged or closed PRs and assignments (#198).
+- Re-run failed jobs (#192).
 - Merge from the device: it can't be undone, and the device can't show the diff or checks.
 - "Open in GitHub", through the desktop companion. A link field can be added to the notification later without breaking either side.
 - An Activity list of past notifications, shared with M5's integration.
