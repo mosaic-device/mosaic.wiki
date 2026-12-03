@@ -1,4 +1,4 @@
-> **Draft — 2026-11-17.** The design for M4 (GitHub integration), confirmed and reviewed in [#184](https://github.com/mosaic-device/mosaic/issues/184); built in #185–#191 and #193–#197. Later work: #192 (Re-run) and #198 (the other notifications). Replaces the GitHub parts of [[Backend Architecture & Webhooks]] (§3.2–3.4 and §4.6): Mosaic polls GitHub's notifications instead of receiving webhooks. Section 8 records what the spike confirmed.
+> **Final — 2026-12-02.** The design for M4 (GitHub integration), confirmed in [#184](https://github.com/mosaic-device/mosaic/issues/184); built in #185–#191 and #193–#197. Later work: #192 (Re-run) and #198 (the other notifications). Replaces the GitHub parts of [[Backend Architecture & Webhooks]] (§3.2–3.4 and §4.6): Mosaic polls GitHub's notifications instead of receiving webhooks. Section 8 records what the spike confirmed.
 
 This page says how the owner connects GitHub, how the server learns about activity, which activity becomes a notification on the device, which actions the owner can take from the device, and how the device shows all of it. How notifications travel to the device is in [[Notification Delivery Protocol]]; how the device navigates is in the [[Device Experience Spec]].
 
@@ -174,12 +174,6 @@ The requests the server needs, with GitHub's docs for each. Full reference: [Git
 - An Activity list of past notifications, shared with M5's integration.
 - Per-type notification settings, designed once both integrations exist.
 - Home-screen GitHub summary and CI lights.
-
-## 10. Review
-
-- [ ] Backend reviewer: Dylan / @lewisengr
-- [ ] Admin reviewer: @bridgerdavidson
-- [ ] Firmware reviewer: @blakealmanza
 
 ## References
 

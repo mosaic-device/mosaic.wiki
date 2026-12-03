@@ -1,4 +1,4 @@
-**Issue:** [#56](https://github.com/mosaic-device/mosaic/issues/56) · **Status:** Draft · **Last updated:** Nov 1, 2026
+**Issue:** [#56](https://github.com/mosaic-device/mosaic/issues/56) · **Status:** Final · **Last updated:** Nov 1, 2026
 
 ## Goal
 

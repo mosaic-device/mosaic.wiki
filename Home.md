@@ -8,7 +8,7 @@ Welcome to the **Mosaic** wiki! Mosaic is an embedded developer dashboard: an ES
 - [[Backend Architecture & Webhooks|Backend Architecture & Webhooks]]: info on the overall backend design
 
 ## Design
-- [[Device Experience Spec]]: issue #56 (draft), the device's screens, controls, lights and sounds
+- [[Device Experience Spec]]: issue #56, the device's screens, controls, lights and sounds
   - [[State Map]]: boot, setup, idle, notification, detail and settings states and how they connect
   - [[Input Contract]]: touch and dial behavior per state, focus and unavailable actions
   - [[Feedback Language]]: status ring, ambient strip, brightness and speaker cues
@@ -16,10 +16,10 @@ Welcome to the **Mosaic** wiki! Mosaic is an embedded developer dashboard: an ES
 
 ## Contracts
 - [[Admin API Contract]]: issue #71, the admin app and backend API, errors and sessions
-- [[Device Connection and Pairing Flow]]: issue #57 (draft), pairing, reconnect, failure outcomes and credentials
-- [[Device Connection Protocol]]: issue #59 (draft), frames, ordering, version behavior and secrets
-- [[Notification Delivery Protocol]]: issue #102 (draft), sending a notification to a device and its receipt
-- [[GitHub Integration]]: M4, issue #184 (draft), connecting GitHub, which activity notifies, and actions from the device
+- [[Device Connection and Pairing Flow]]: issue #57, pairing, reconnect, failure outcomes and credentials
+- [[Device Connection Protocol]]: issue #59, frames, ordering, version behavior and secrets
+- [[Notification Delivery Protocol]]: issue #102, sending a notification to a device and its receipt
+- [[GitHub Integration]]: M4, issue #184, connecting GitHub, which activity notifies, and actions from the device
 
 ## Hardware
 - [[Hardware Wiring and Power]]: parts, pin connections, power plan and pre-order checks

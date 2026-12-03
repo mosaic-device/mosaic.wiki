@@ -1,4 +1,4 @@
-> **Draft for review — 2026-10-27.** Defines the flow for [#57](https://github.com/mosaic-device/mosaic/issues/57). Protocol details belong to [#59](https://github.com/mosaic-device/mosaic/issues/59); working pairing belongs to M3. Decisions below are proposed until the owners review them.
+> **Final — 2026-11-04.** Defines the flow for [#57](https://github.com/mosaic-device/mosaic/issues/57). Protocol details belong to [#59](https://github.com/mosaic-device/mosaic/issues/59); working pairing belongs to M3. #57 is closed.
 
 ## 1. Starting point
 
@@ -72,17 +72,13 @@ Factory-reset controls are separate future work; the existing two-tap recovery i
 
 NVS encryption is not implemented. Hashing the server copy does not protect a secret extracted from device flash. Removal revokes its existing access; the owner must claim only the intended device during recovery.
 
-## 5. Handoff and review
+## 5. Handoff
 
 #59 defines exact envelope additions, required fields and bounds, secret encoding/hash representation, message ordering and acknowledgements, version/error handling, close behavior, heartbeat/retry timing, and C/C# golden-frame checks. Retain committed generated bindings and regenerate them from `@mosaic/protocols`.
 
 Before implementation, extend [[Admin API Contract]] with claim/list/remove requests, responses, errors, retry semantics and limits. Add new error codes there first. M3 implements pairing; #56 owns controls, text, LEDs and sounds. QR handoff is optional follow-up.
 
-- [ ] Firmware reviewer: @JaDiZa (issue #57 assignee; confirm firmware ownership) — connection/recovery states, storage and #56 alignment.
-- [ ] Backend reviewer: Dylan / @lewisengr — credential verification, claim atomicity and revocation.
-- [ ] Admin reviewer: Bridger / @bridgerdavidson — handoff, errors and retry behavior.
-
-Review is still pending. This draft covers #57's flow, failure and credential requirements; owner sign-off is required before calling the issue done or unblocking #59.
+The firmware review approved this page on [#57](https://github.com/mosaic-device/mosaic/issues/57).
 
 ## References
 
