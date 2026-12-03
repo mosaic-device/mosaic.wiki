@@ -142,7 +142,7 @@ These extend #112's incoming and detail screens.
 Checked in #184 with Mosaic's own OAuth app. The responses are saved in the repository under `platform/tests/Mosaic.Server.Tests/GitHub/Responses`.
 
 1. **Can a device flow token read the Notifications API?** Yes. A token with the `repo` and `notifications` scopes read the owner's notifications, including those from a private repository in `mosaic-device`. It has no expiry and no refresh token.
-2. **How quickly do notifications appear?** They were measured at 20-25 seconds on average after the activity, for failed builds and other pull request and issue activity. Polling once a minute adds up to another minute. Review requests weren't timed separately.
+2. **How quickly do notifications appear?** They were measured at 20-25 seconds on average after the activity, for failed builds and other pull request and issue activity. Polling once a minute adds up to another minute.
 
 Revoking a token without the client secret was also checked: GitHub accepted it with `202`, and the next request with that token returned `401`. GitHub's docs say the token's owner is notified, so the admin app should say so when disconnecting.
 
@@ -150,6 +150,20 @@ Later work has its own questions, answered when it starts:
 
 - For #198: from a notification and a few follow-up requests, can the server tell an approval from a changes-requested review, and which comment is newest?
 - For #192: from a `ci_activity` notification, can the server find exactly which workflow run failed?
+
+### GitHub API calls
+
+The requests the server needs, with GitHub's docs for each. Full reference: [GitHub REST API](https://docs.github.com/en/rest). Calls to `api.github.com` send `Authorization: Bearer <token>`, except revoking.
+
+| Step | Request | What to know |
+| --- | --- | --- |
+| Get a code ([docs](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#device-flow)) | `POST https://github.com/login/device/code` with `client_id` and `scope=repo notifications` | Send `Accept: application/json`. Returns the code, the link, the expiry (about 15 minutes) and the polling interval (5 s). |
+| Wait for approval ([docs](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#device-flow)) | `POST https://github.com/login/oauth/access_token` with `client_id`, `device_code` and `grant_type=urn:ietf:params:oauth:grant-type:device_code` | Send `Accept: application/json`. No client secret. Still waiting comes back as `200` with `error: authorization_pending`, so check the body, not the status. `slow_down` is from GitHub's docs; it wasn't seen in the spike. |
+| Find out who connected ([docs](https://docs.github.com/en/rest/users/users#get-the-authenticated-user)) | `GET https://api.github.com/user` | `login` is the owner's GitHub login. |
+| Poll ([docs](https://docs.github.com/en/rest/activity/notifications#list-notifications-for-the-authenticated-user)) | `GET https://api.github.com/notifications?all=true&since=<time>&per_page=50` with `If-None-Match: <ETag>` | `304` means nothing changed and is free. Wait for `X-Poll-Interval`. Follow the `Link` header for more pages. `401` means needs attention. |
+| Review request details ([pull request](https://docs.github.com/en/rest/pulls/pulls#get-a-pull-request), [timeline](https://docs.github.com/en/rest/issues/timeline#list-timeline-events-for-an-issue)) | `GET https://api.github.com/repos/<owner>/<repo>/pulls/<n>` and `GET https://api.github.com/repos/<owner>/<repo>/issues/<n>/timeline` | `requested_reviewers` says whether the owner's review is still requested; the `review_requested` event says when it was requested. |
+| Approve ([docs](https://docs.github.com/en/rest/pulls/reviews#create-a-review-for-a-pull-request)) | `POST https://api.github.com/repos/<owner>/<repo>/pulls/<n>/reviews` with `event: APPROVE` | Not tried in the spike. |
+| Disconnect ([docs](https://docs.github.com/en/rest/credentials/revoke#revoke-a-list-of-credentials)) | `POST https://api.github.com/credentials/revoke` with `{"credentials": ["<token>"]}` | Send no `Authorization` header: GitHub's docs say authenticated requests get `403`. `202` means accepted. Limited to 60 requests an hour. |
 
 ## 9. Not in M4
 
