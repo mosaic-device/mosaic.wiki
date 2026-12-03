@@ -8,18 +8,18 @@
 
 - **One backend process** ("Platform Service" in our architecture diagram): ASP.NET Core Minimal APIs on .NET 10, built so it can be published with Native AOT, using **SQLite** for storage. It serves the admin app, the device WebSocket, webhook endpoints, and the integration workers.
 - **For now it runs on a teammate's laptop.** `pnpm server:dev:funnel` starts it behind Tailscale Funnel (see the [server README](https://github.com/mosaic-device/mosaic/blob/main/platform/apps/server/README.md#reach-the-server-from-a-device)). Hosting it anywhere else is out of scope for now; `Dockerfile.aot` builds an image that could move to a cloud VM later, and only the URL would change.
-- **The device only accepts a `wss://` backend URL** (provisioning ADR 0001: the setup portal rejects anything else). A laptop backend therefore needs a **public HTTPS tunnel** in front of it (section 4.4). We use **Tailscale Funnel**: it's $0, gives a stable hostname, and needs no domain (comparison with Cloudflare Tunnel in 4.5). The same tunnel also delivers GitHub webhooks, so one setup solves both problems.
+- **The device only accepts a `wss://` backend URL** (provisioning ADR 0001: the setup portal rejects anything else). A laptop backend therefore needs a **public HTTPS tunnel** in front of it (section 4.4). We use **Tailscale Funnel**: it's $0, gives a stable hostname, and needs no domain (comparison with Cloudflare Tunnel in 4.5).
 - **Only one of our three services needs inbound webhooks:**
 
   | Service | How events reach us | Works on a laptop behind NAT? |
   | --- | --- | --- |
-  | **GitHub** | **Inbound webhook** (GitHub POSTs to us) | Only through a tunnel or forwarder |
+  | **GitHub** | **Polling** the owner's notifications ([[GitHub Integration]]) | Yes |
   | **Discord** | **Outbound** Gateway WebSocket (we connect to Discord) | Yes |
   | **Google Calendar** | **Polling** with `syncToken` (its push notifications require a public HTTPS domain) | Yes |
   | **Weather** (Open-Meteo) | **Polling** | Yes |
 
 - **Every webhook goes through the same pipeline:** verify the signature, deduplicate, store, return `202` quickly, process in the background, normalize into a Notification and/or widget state, then push to the device over the WebSocket.
-- **GitHub on a laptop:** webhooks arrive through the same HTTPS tunnel as the device. `gh webhook forward` is a quick option for local development, and **polling is the fallback** so a tunnel hiccup during the demo means a short delay, not a failure.
+- **GitHub on a laptop:** the server polls the owner's GitHub notifications, so GitHub needs no way in and a tunnel or laptop outage means a short delay, not lost activity. See [[GitHub Integration]].
 
 ---
 
