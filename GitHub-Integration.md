@@ -1,4 +1,4 @@
-> **Draft — 2026-11-17.** The design for M4 (GitHub integration), confirmed and reviewed in [#184](https://github.com/mosaic-device/mosaic/issues/184); built in #185–#191 and #193–#197. Later work: #192 (Re-run) and #198 (the other notifications). Replaces the GitHub parts of [[Backend Architecture & Webhooks]] (§3.2–3.4 and §4.6): Mosaic polls GitHub's notifications instead of receiving webhooks. Section 8 lists what a short spike must confirm before the server work starts.
+> **Draft — 2026-11-17.** The design for M4 (GitHub integration), confirmed and reviewed in [#184](https://github.com/mosaic-device/mosaic/issues/184); built in #185–#191 and #193–#197. Later work: #192 (Re-run) and #198 (the other notifications). Replaces the GitHub parts of [[Backend Architecture & Webhooks]] (§3.2–3.4 and §4.6): Mosaic polls GitHub's notifications instead of receiving webhooks. Section 8 records what the spike confirmed.
 
 This page says how the owner connects GitHub, how the server learns about activity, which activity becomes a notification on the device, which actions the owner can take from the device, and how the device shows all of it. How notifications travel to the device is in [[Notification Delivery Protocol]]; how the device navigates is in the [[Device Experience Spec]].
 
@@ -21,15 +21,15 @@ This page says how the owner connects GitHub, how the server learns about activi
 | "Does this involve me?" | GitHub decides, and says why (`reason`) | We filter every event in the repo ourselves |
 | Laptop or Funnel down | Nothing lost: the next poll catches up | GitHub doesn't retry; we'd have to find failed deliveries and redeliver them |
 | Setup | One shared app; owner enters a code | Each server creates its own app, then installs it |
-| Delay | Up to about 60 s | Instant |
+| Delay | Usually under 90 s (section 8) | Instant |
 | Access | `repo` scope: all the owner's private repos | Only the permissions and repos chosen |
 | CI | Only runs GitHub would notify the owner about | Every run |
 
-Coverage and reliability decide whether Mosaic works at all; speed and narrow permissions decide how well. A minute's delay fits the design principle that the device interrupts as little as possible. Home Assistant's GitHub integration works the same way (device flow, `cloud_polling`).
+Coverage and reliability decide whether Mosaic works at all; speed and narrow permissions decide how well. A delay of a minute or so fits the design principle that the device interrupts as little as possible. Home Assistant's GitHub integration works the same way (device flow, `cloud_polling`).
 
 ## 3. Connecting
 
-**The OAuth app.** Registered once under the `mosaic-device` org with device flow enabled. Its client ID is part of the server's configuration and is safe to commit; its client secret isn't used and is never committed. It's free and needs no approval from GitHub. If the org deletes it, every Mosaic stops connecting, so one team member owns it.
+**The OAuth app.** "Mosaic" is registered once under the `mosaic-device` org with device flow enabled and token expiry off. Its client ID, `Ov23liaLo1YOVwcpMwlM`, is part of the server's configuration and is safe to commit; its client secret isn't used and is never committed. It's free and needs no approval from GitHub. The app belongs to the org, and any org owner can manage it. Don't delete it: every Mosaic server depends on it.
 
 **Connect.**
 
@@ -41,7 +41,7 @@ Coverage and reliability decide whether Mosaic works at all; speed and narrow pe
 
 **Status.** The admin app shows one of: not connected; waiting for the code to be entered; connected as *login*; needs attention (GitHub rejected the token). Needs attention stops polling and tells the owner to reconnect.
 
-**Disconnect.** The server revokes the token on GitHub, deletes it, stops polling and drops GitHub notifications that haven't reached a device yet.
+**Disconnect.** The server revokes the token on GitHub with `POST /credentials/revoke`, which needs no client secret, deletes it, stops polling and drops GitHub notifications that haven't reached a device yet.
 
 **One GitHub account per server**, matching the single owner.
 
@@ -57,12 +57,13 @@ The admin app's connect screen links to this list.
 
 ## 4. Finding new activity
 
-- The server asks for the owner's notifications **updated since its last check, read or unread**. Asking only for unread would miss anything the owner read on github.com between polls.
-- It polls no faster than GitHub's `X-Poll-Interval`, and sends `If-Modified-Since` so an unchanged inbox costs nothing.
+- The server asks for the owner's notifications **updated since shortly before its last check, read or unread**. The overlap matters: a notification can appear in the API a little after its own `updated_at`, so asking only for what's newer than the last check can miss it. Asking only for unread would miss anything the owner read on github.com between polls.
+- It polls no faster than GitHub's `X-Poll-Interval`, and sends the last response's ETag in `If-None-Match`, so an unchanged inbox returns `304` and costs nothing. `If-Modified-Since` doesn't work here: GitHub returned a full response and counted the request.
 - It backs off when GitHub rate-limits it or is unavailable, and never ignores a rate-limit response.
 - **First connect starts from now.** Existing notifications never notify.
-- **Activity older than 3 hours doesn't notify.** This covers catching up after the laptop was off without chiming about yesterday.
-- A notification thread that updated means something new happened on it. The server fetches the latest activity on that thread to find out what. Each thread update notifies at most once, even across restarts and repeated polls.
+- **Activity older than 3 hours doesn't notify.** This covers catching up after the laptop was off without chiming about yesterday. A notification's `updated_at` is when GitHub updated the notification, not when the activity happened, so a review request's age comes from the pull request's timeline.
+- A notification thread that updated usually means something new happened on it, but `updated_at` can change with no new activity. The server fetches the latest activity on that thread to find out what. Each activity notifies at most once, even across restarts and repeated polls: for a review request, that's the request event in the pull request's timeline.
+- **A thread has only one `reason`, and later activity replaces it.** A review request followed by a mention becomes `mention`. For pull request threads, the server checks whether the owner's review is still requested rather than relying on `reason`.
 - **One notification per thread per poll.** Several comments in one poll become one notification describing the latest.
 - Mosaic **never changes GitHub's read state.**
 - Requests stay well under the owner's 5,000-an-hour budget, which they share with their other tools: an empty poll is free and each new item costs a few requests.
@@ -83,6 +84,7 @@ The admin app's connect screen links to this list.
 | `state_change` on the owner's PR | Someone else merged or closed it | Merged: *PR title* / Closed: *PR title* | *person* · *repo*#*n* | NORMAL | — |
 | `assign` | The owner was assigned an issue or PR | Assigned: *title* | *repo*#*n* | NORMAL | — |
 
+- **A `ci_activity` notification has no link to its run.** The workflow, result and branch come from its title, such as "Test build workflow run failed for ci-failure branch". Other results, such as `queued`, also arrive as `ci_activity`, so the server checks for `failed`. Each failed run is its own notification.
 - **Not sent:** `subscribed` (activity in repos the owner only watches), `manual`, `invitation`, `approval_requested`, `security_alert`, `security_advisory_credit`, `member_feature_requested`, `agent_session_finished`, and reasons GitHub adds later.
 - **No "build passing again".**
 - **Comments by bots don't notify.** Review requests from bots still do.
@@ -135,12 +137,14 @@ These extend #112's incoming and detail screens.
 - Leaving with Back while an action is running lets it finish on the server; the device just doesn't show the result.
 - No new light meanings; `HIGH` looks the same as `NORMAL` until focus mode exists.
 
-## 8. To confirm in a spike
+## 8. Confirmed in a spike
 
-1. A token from the device flow can read the Notifications API. GitHub's docs only mention classic personal access tokens. If it can't, the owner pastes a classic token instead; nothing else on this page changes.
-2. How quickly notifications appear after the activity on GitHub, measured a few times.
+Checked in #184 with Mosaic's own OAuth app. The responses are saved in the repository under `platform/tests/Mosaic.Server.Tests/GitHub/Responses`.
 
-The results are recorded here.
+1. **Can a device flow token read the Notifications API?** Yes. A token with the `repo` and `notifications` scopes read the owner's notifications, including those from a private repository in `mosaic-device`. It has no expiry and no refresh token.
+2. **How quickly do notifications appear?** They were measured at 20-25 seconds on average after the activity, for failed builds and other pull request and issue activity. Polling once a minute adds up to another minute. Review requests weren't timed separately.
+
+Revoking a token without the client secret was also checked: GitHub accepted it with `202`, and the next request with that token returned `401`. GitHub's docs say the token's owner is notified, so the admin app should say so when disconnecting.
 
 Later work has its own questions, answered when it starts:
 
