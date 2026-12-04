@@ -13,8 +13,8 @@ This page says what the device and server send each other to connect, pair and r
 
 | Direction | Frame limit | Largest message today | Over the limit |
 | --- | --- | --- | --- |
-| Device → server | 512 bytes | 69 bytes (a full `notification_receipt`) | Server closes with `1009` |
-| Server → device | 4,096 bytes | 1,270 bytes (a full `notification`) | Device closes and reconnects with backoff |
+| Device → server | 512 bytes | 135 bytes (a full `notification_action_request`) | Server closes with `1009` |
+| Server → device | 4,096 bytes | 1,640 bytes (a full `notification` with two actions) | Device closes and reconnects with backoff |
 
 - Each side accepts any frame up to its limit and leaves field checks to the decoder: nanopb still rejects a known field over its `max_size`, and the server still checks each field against its nanopb limit.
 - Each generated nanopb `_size` must stay at or under its frame limit, and both sides check this at build or test time. A schema change that would go over it needs a version bump (section 7). The limits never go down.
