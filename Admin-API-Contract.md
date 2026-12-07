@@ -28,6 +28,11 @@ All JSON is **camelCase**. All request bodies are `application/json`.
 | `GET` | `/api/devices` | **session** | Paired devices and whether each is connected (section 5) |
 | `DELETE` | `/api/devices/{id}` | **session** | Remove a device so its credential stops working (section 5) |
 | `POST` | `/api/devices/{id}/test-notification` | **session** | Send a test notification and report whether it arrived (section 5) |
+| `GET` | `/api/integrations` | **session** | Every integration and its status (section 6) |
+| `GET` | `/api/integrations/{id}` | **session** | One integration and its status (section 6) |
+| `POST` | `/api/integrations/{id}/connect` | **session** | Start connecting an account (section 6) |
+| `POST` | `/api/integrations/{id}/cancel` | **session** | Stop a connection that's waiting for the owner (section 6) |
+| `POST` | `/api/integrations/{id}/disconnect` | **session** | Remove Mosaic's access to the account (section 6) |
 
 ### Field rules
 
@@ -152,18 +157,21 @@ ASP.NET may also include a `type` link; clients ignore it.
 | `forbidden_origin` | 403 | Failed the Origin check (section 4) |
 | `invalid_pairing_code` | 404 | No pairing code matches (section 5) |
 | `device_not_found` | 404 | No paired device has that ID (section 5) |
+| `integration_not_found` | 404 | No integration has that ID (section 6) |
 | `setup_already_completed` | 409 | Setup called when an admin exists |
 | `setup_required` | 409 | Login called before setup |
 | `pairing_code_used` | 409 | The code paired a device that has since been removed (section 5) |
+| `integration_connected` | 409 | Connect called on an integration that's already connected (section 6) |
 | `pairing_code_expired` | 410 | The code expired or was replaced by a newer one (section 5) |
 | `too_many_requests` | 429 | A rate limit was reached; wait for `Retry-After` (sections 4 and 5) |
 | `internal_error` | 500 | Anything unexpected |
+| `integration_unavailable` | 502 | An integration's service couldn't be reached or refused when connecting started (section 6) |
 
 **`415 Unsupported Media Type`:** a request body that isn't `application/json`, or JSON in a charset the server can't decode, gets ASP.NET's default `415` with an empty body and no `code`. The admin app always sends JSON, so it never needs to handle this.
 
 **`413 Payload Too Large`:** a setup, login or device claim body over 4 KB gets an empty `413` with no `code`. Real requests are well under 1 KB, so the admin app never needs to handle this. A body that hasn't fully arrived within 10 seconds (`Auth:RateLimits:BodyReadTimeoutSeconds`) gets no response; the server closes the connection.
 
-**`404` with no body:** an `/api` path that doesn't exist gets an empty `404` with no `code`. So does a device path whose `{id}` isn't a whole number (section 5). The device endpoints' `404`s for a well-formed code or `id` (`invalid_pairing_code`, `device_not_found`) always have a Problem Details body, so the admin app can tell them apart.
+**`404` with no body:** an `/api` path that doesn't exist gets an empty `404` with no `code`. So does a device path whose `{id}` isn't a whole number (section 5). The device endpoints' `404`s for a well-formed code or `id` (`invalid_pairing_code`, `device_not_found`) always have a Problem Details body, so the admin app can tell them apart. Integration paths accept any `{id}`, so an unknown one gets `integration_not_found` with a body (section 6).
 
 **Nothing sensitive in errors:** `500` responses contain only `internal_error`, `"Something went wrong."` and the `traceId`. No stack traces or exception messages outside Development. `invalid_credentials` never reveals whether the username exists.
 
@@ -403,6 +411,215 @@ Order of checks: Origin `403`, session `401`, `404`, `429`, then `200`.
 
 ---
 
+## 6. Integrations
+
+> **Draft, 2026-12-07.** Added for [#185](https://github.com/mosaic-device/mosaic/issues/185). Written by the admin owner (Bridger), waiting for review by the backend owner (Dylan).
+
+An integration is an outside service Mosaic watches for the owner, such as GitHub. The owner connects it from the admin app's Integrations page, and the server turns its activity into notifications. How GitHub connects, and what the server does once it's connected, is in [[GitHub Integration]]; this section covers only what the admin app calls. M5's integration uses the same endpoints and statuses. Only what the owner does while connecting can differ, and that has its own part of the response (`waiting`, below).
+
+- Every integration endpoint needs a session. Without one it returns `401 unauthenticated`, like `GET /api/auth/session`.
+- `POST` goes through the Origin check (section 4). None of GitHub's endpoints takes a body, so none checks `Content-Type`. An integration whose connect needs something from the owner, such as an API key, adds a JSON body to its connect, with the `415` and `413` checks, described here first.
+- Logout and session expiry never affect integrations.
+- Credentials an integration stores, such as GitHub's token, are never returned to the admin app or logged.
+
+### Integration
+
+Both `GET` endpoints, and every `POST` below, return the whole object.
+
+```json
+{
+  "id": "github",
+  "name": "GitHub",
+  "status": "connected",
+  "account": { "name": "octocat" }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Fixed by the server and never changes. GitHub's is `github`. Used in every path below, matched exactly (case-sensitive) |
+| `name` | What to call it on screen: `GitHub` |
+| `status` | `not_connected`, `waiting`, `connected` or `needs_attention` (below) |
+| `account` | The account it's connected as. Only with `connected` and `needs_attention` |
+| `waiting` | What the owner needs to finish connecting. Only with `waiting` |
+| `lastAttempt` | Why the latest attempt to connect ended without connecting: `expired`, `denied` or `failed` (below). Only with `not_connected` and `needs_attention`, after an attempt ended that way |
+
+Fields that don't apply are left out, not sent as `null`.
+
+**Statuses.** Every integration has the same four:
+
+| `status` | Meaning | What the admin app offers |
+| --- | --- | --- |
+| `not_connected` | No account is connected | Connect |
+| `waiting` | Connecting has started and is waiting for the owner to finish on the service | Cancel |
+| `connected` | Connected as `account`. The server is watching it for activity | Disconnect |
+| `needs_attention` | The service stopped accepting Mosaic's access, for example because the owner revoked it there. The server has stopped watching | Reconnect, Disconnect |
+
+- Only a rejected credential is `needs_attention`. The service being slow or down doesn't change the status; the server keeps trying ([[GitHub Integration]] section 4).
+- One account per integration, matching the single owner.
+- Nothing is pushed to the admin app. It calls `GET` again to see a change.
+
+**`account`.**
+
+| Field | Meaning |
+| --- | --- |
+| `name` | The account's name on the service, for "Connected as *name*". For GitHub, the login (`octocat`), not the profile's display name |
+
+More fields can be added later without breaking clients.
+
+**`waiting`.** `waiting.type` says how the owner finishes connecting, so the admin app can show the right steps without knowing which integration it is. GitHub's is `code`:
+
+```json
+{
+  "id": "github",
+  "name": "GitHub",
+  "status": "waiting",
+  "waiting": {
+    "type": "code",
+    "expiresAt": "2026-12-07T18:45:00Z",
+    "code": "WDJB-MJHT",
+    "url": "https://github.com/login/device"
+  }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `type` | How the owner finishes. `code`: the owner opens `url` and enters `code` there |
+| `expiresAt` | When the wait ends if the owner hasn't finished. Every `type` has one, so a wait always ends. UTC, whole seconds. GitHub's codes last about 15 minutes |
+| `code` | `code` only. The code to enter, exactly as the service gave it. GitHub's are 8 characters with a dash in the middle |
+| `url` | `code` only. Where to enter it. GitHub's is `https://github.com/login/device` |
+
+- The server never returns GitHub's device code, the secret it uses to collect the token; only the code the owner types.
+- A countdown to `expiresAt` uses the browser's clock, which can differ from the server's. The `status` from `GET` is what counts.
+- An integration that finishes connecting some other way gets a new `type` with its own fields, added to this section first. An admin app that meets a `type` it doesn't know says to finish connecting on the service, and offers Cancel.
+
+**`lastAttempt`.**
+
+| `lastAttempt` | Meaning |
+| --- | --- |
+| `expired` | `expiresAt` passed before the owner finished |
+| `denied` | The owner declined on the service (GitHub's Cancel button) |
+| `failed` | The service ended the wait with any other error, or the account couldn't be read after approval. The server logs why |
+
+- Set when a wait ends without connecting. Cleared by the next connect, a disconnect or a server restart.
+- Not set by a cancel, which the admin app already knows about, or by a connect that fails with `502`, which never started a wait.
+- It's kept so a page reloaded during the wait still learns how it ended. The admin app shows it after a wait it was watching ends, not on every visit.
+
+### `GET /api/integrations`
+
+```http
+200 OK
+{
+  "integrations": [
+    { "id": "github", "name": "GitHub", "status": "not_connected" }
+  ]
+}
+```
+
+Every integration this server supports, each as the whole object, in a fixed order the server chooses, GitHub first. Not rate-limited.
+
+### `GET /api/integrations/{id}`
+
+```http
+200 OK
+{ "integration": { "id": "github", "name": "GitHub", "status": "connected", "account": { "name": "octocat" } } }
+```
+
+| Result | Status | Body |
+| --- | --- | --- |
+| Found | `200` | `{ "integration": { ... } }` |
+| No integration has this `id` | `404` | `integration_not_found` |
+
+While the status is `waiting`, the admin app calls this every 5 seconds and stops once the status changes. Calling more often doesn't make it faster: the server checks with GitHub at the interval GitHub gives (5 seconds, longer if GitHub asks), whether or not anyone is calling. Not rate-limited.
+
+Integration paths accept any `{id}`, so an unknown one gets `integration_not_found` with a body, not the empty `404` from section 3. The admin app never sends one.
+
+Order of checks: session `401`, then `404` or `200`.
+
+### `POST /api/integrations/{id}/connect`
+
+No body. Starts connecting and returns the integration with `status: "waiting"` and its `waiting` details.
+
+| Result | Status | Body |
+| --- | --- | --- |
+| Started, or already waiting | `200` | `{ "integration": { ... } }` |
+| No integration has this `id` | `404` | `integration_not_found` |
+| Already connected | `409` | `integration_connected` |
+| The service couldn't be reached within 10 seconds, answered with an error, or limited Mosaic's requests | `502` | `integration_unavailable` |
+
+- **Already waiting:** returns the same `waiting`, with the same code and expiry. A double click, a retry after a lost response and two open tabs all share one attempt; the server never asks GitHub for a second code while one is live.
+- **From `needs_attention`:** this is Reconnect. The old credential is kept until the owner approves, then replaced. Approving as a different account is handled as a disconnect followed by a first connect: the old account's undelivered notifications are dropped, and the new account starts from now ([[GitHub Integration]] section 4).
+- A wait lives only in memory, like a pairing code.
+- Not rate-limited by Mosaic: only a signed-in admin can connect, and connecting while waiting reuses the code. If GitHub limits the requests, connect gets `502`.
+
+**How a wait ends.** The server checks with the service until one of these happens. The first one the server sees decides; anything later is ignored.
+
+| What happens | `status` afterwards | `lastAttempt` |
+| --- | --- | --- |
+| The owner approves | `connected`, with `account` | none |
+| `expiresAt` passes, even if the service hasn't said so yet | as before connecting | `expired` |
+| The owner declines on the service | as before connecting | `denied` |
+| The service ends the wait with another error, or the account can't be read after approval | as before connecting | `failed` |
+| The owner cancels (below) | as before connecting | none |
+| The owner disconnects | `not_connected` | none |
+| The server restarts | as before connecting | none |
+
+- "As before connecting" is `not_connected`, or `needs_attention` for a reconnect.
+- Network errors, server errors and requests to slow down don't end a wait. The server keeps checking until `expiresAt`.
+- A token that arrives after the wait has ended, or whose account can't be read, is revoked on the service and thrown away, so it never grants access the owner can't see.
+
+Order of checks: Origin `403`, session `401`, `404`, `409`, `502`, then `200`.
+
+### `POST /api/integrations/{id}/cancel`
+
+No body. Stops waiting and returns the integration with the status it had before connecting.
+
+| Result | Status | Body |
+| --- | --- | --- |
+| Cancelled, or nothing was waiting | `200` | `{ "integration": { ... } }` |
+| No integration has this `id` | `404` | `integration_not_found` |
+
+- With nothing waiting, it changes nothing and returns the integration as it is, so a retry is safe.
+- **If the owner approved first,** the integration is already `connected` and stays connected; the response shows it. Cancel never disconnects, so the admin app shows the returned status rather than assuming the cancel won.
+- GitHub still accepts the code until it expires, but the server no longer collects the token, so Mosaic gets no access.
+
+Order of checks: Origin `403`, session `401`, then `404` or `200`.
+
+### `POST /api/integrations/{id}/disconnect`
+
+No body. Removes Mosaic's access and returns the integration as `not_connected`.
+
+```http
+200 OK
+{ "integration": { "id": "github", "name": "GitHub", "status": "not_connected" }, "revoked": true }
+```
+
+| Result | Status | Body |
+| --- | --- | --- |
+| Disconnected, or nothing was connected | `200` | `{ "integration": { ... }, "revoked": ... }` |
+| No integration has this `id` | `404` | `integration_not_found` |
+
+- Works from any status. It also ends a wait, and clears `needs_attention` and `lastAttempt`.
+- The server asks the service to revoke the credential, waiting up to 10 seconds, then deletes its copy, stops watching and drops the integration's notifications that haven't reached a device yet ([[GitHub Integration]] section 3). The copy is deleted even if the service can't be reached, so Disconnect always disconnects.
+- `revoked` is `true` when the service accepted the revoke, or there was no working credential to revoke (`not_connected`, `needs_attention`). It's `false` when the service couldn't be reached in time or refused. Then the admin app tells the owner to remove Mosaic on the service themselves; for GitHub that's `https://github.com/settings/applications`.
+- GitHub emails the owner when a token is revoked ([[GitHub Integration]] section 8), so the admin app's confirmation says so.
+- With nothing connected, it returns `200` with `revoked: true`, so a retry after a lost response is safe. If the lost response said `revoked: false`, the retry can't know that; the case is rare enough that the server doesn't remember it.
+
+Order of checks: Origin `403`, session `401`, then `404` or `200`.
+
+### Error titles
+
+Each `title` can be shown as-is. Titles about a service use its `name`; for GitHub:
+
+| `code` | When | `title` |
+| --- | --- | --- |
+| `integration_not_found` | No integration has that `id` | `There's no integration with that ID.` |
+| `integration_connected` | Connect on an integration that's already connected | `GitHub is already connected; disconnect it first to connect another account.` |
+| `integration_unavailable` | Connect couldn't start a wait: the service wasn't reached within 10 seconds, answered with an error, or limited Mosaic's requests | `Couldn't reach GitHub; try again in a moment.` |
+
+---
+
 ## Decisions (2026-10-19)
 
 | Decision | Chosen |
@@ -453,6 +670,22 @@ Order of checks: Origin `403`, session `401`, `404`, `429`, then `200`.
 | Test notification | `200` with `outcome` (`delivered`, `offline`, `no_answer`, `rejected`); one waiting per device, otherwise `429` |
 | Codes table | Adds the `too_many_requests` row that section 4 already used |
 
+## Decisions (2026-12-07)
+
+| Decision | Chosen |
+| --- | --- |
+| Integration endpoints | List, read one, connect, cancel and disconnect, keyed by a fixed string `id` (`github`) |
+| Statuses | `not_connected`, `waiting`, `connected`, `needs_attention`, the same for every integration. Only a rejected credential is `needs_attention` |
+| While waiting | A `waiting` object whose `type` says how the owner finishes, always with `expiresAt`. GitHub's is `code`, with `code` and `url` |
+| Connected account | `account.name`; for GitHub, the login |
+| Attempts that don't connect | `lastAttempt`: `expired`, `denied` or `failed`, kept in memory until the next attempt, a disconnect or a restart |
+| Retries | Connect while waiting returns the same code. Cancel and disconnect succeed when there's nothing to stop |
+| Reconnect | Connect from `needs_attention`; the old credential stays until the owner approves |
+| Disconnect | Always deletes the credential; `revoked` says whether the service confirmed it |
+| Progress | No push. The admin app re-fetches every 5 seconds while waiting; the server checks with the service at its own pace, and only a final answer from the service ends a wait |
+| Timeouts | Connect and disconnect wait up to 10 seconds for the service: connect then fails with `502`, disconnect then reports `revoked: false` |
+| New codes | `integration_not_found` 404, `integration_connected` 409, `integration_unavailable` 502 |
+
 ## References
 
 - ASP.NET Core Native AOT compatibility: https://learn.microsoft.com/aspnet/core/fundamentals/native-aot
@@ -461,3 +694,5 @@ Order of checks: Origin `403`, session `401`, `404`, `429`, then `200`.
 - OWASP CSRF Prevention Cheat Sheet: https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html
 - Wiki: [[Device Connection and Pairing Flow]] (#57), [[Device Connection Protocol]] (#59), [[Notification Delivery Protocol]] (#102).
 - Issues that build on section 5: backend [#104](https://github.com/mosaic-device/mosaic/issues/104), [#105](https://github.com/mosaic-device/mosaic/issues/105), [#106](https://github.com/mosaic-device/mosaic/issues/106); admin app [#107](https://github.com/mosaic-device/mosaic/issues/107), [#108](https://github.com/mosaic-device/mosaic/issues/108), [#109](https://github.com/mosaic-device/mosaic/issues/109).
+- Wiki: [[GitHub Integration]] (#184).
+- Issues that build on section 6: backend [#187](https://github.com/mosaic-device/mosaic/issues/187), [#189](https://github.com/mosaic-device/mosaic/issues/189); admin app [#193](https://github.com/mosaic-device/mosaic/issues/193).
