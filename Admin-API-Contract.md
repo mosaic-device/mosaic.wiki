@@ -4,7 +4,7 @@
 
 | Environment | Browser loads the admin app from | API calls go to | How |
 | --- | --- | --- | --- |
-| Dev | `http://localhost:5173` (Vite) | `/api/...` (relative) | The Vite proxy forwards `/api` and `/ws` to `localhost:5000` (`vite.config.ts`) |
+| Dev | `http://localhost:5173` (Vite) | `/api/...` (relative) | The Vite proxy forwards `/api` and `/ws` to the server on `127.0.0.1:5080` (`vite.config.ts`). Not 5000: macOS AirPlay Receiver holds that port |
 | Prod / demo | `https://<tunnel-host>/` (served by Mosaic.Server from `wwwroot/`) | `/api/...` (relative) | Same server, same origin |
 
 - The admin app **only uses relative URLs** (`/api/auth/login`). There is no base URL setting.
@@ -214,7 +214,7 @@ Three layers, all required:
 2. **JSON only:** every state-changing endpoint that takes a body rejects requests whose `Content-Type` isn't `application/json` with `415` (section 3). Plain HTML forms on other sites can't send it, and anything that could would need CORS, which is never enabled.
 3. **Origin check** on `POST`, `PUT`, `PATCH` and `DELETE`: the `Origin` header must exactly match the server's configured public origin, otherwise `403 forbidden_origin`. A missing `Origin` header also fails.
    - The public origin comes from configuration (`Auth:PublicOrigin`, e.g. `https://<tunnel-host>`), never from the request. Tailscale Funnel forwards plain HTTP, so the request alone would wrongly suggest `http://`.
-   - In Development the public origin is `http://localhost:5000`, and `http://localhost:5173` is also allowed, because the Vite proxy (`changeOrigin: true`) rewrites `Host` while the browser still sends Vite's origin.
+   - In Development the public origin is `http://localhost:5080`, and `http://localhost:5173` is also allowed, because the Vite proxy (`changeOrigin: true`) rewrites `Host` while the browser still sends Vite's origin.
    - Scripts and `curl` must send a matching `Origin` header.
 
 No antiforgery tokens are needed on top of these.
