@@ -413,7 +413,7 @@ Order of checks: Origin `403`, session `401`, `404`, `429`, then `200`.
 
 ## 6. Integrations
 
-> **Draft, 2026-12-07.** Added for [#185](https://github.com/mosaic-device/mosaic/issues/185). Written by the admin owner (Bridger), waiting for review by the backend owner (Dylan).
+> **Approved, 2026-12-07.** Added for [#185](https://github.com/mosaic-device/mosaic/issues/185). Written by the admin owner (Bridger) and approved by the backend owner (Dylan).
 
 An integration is an outside service Mosaic watches for the owner, such as GitHub. The owner connects it from the admin app's Integrations page, and the server turns its activity into notifications. How GitHub connects, and what the server does once it's connected, is in [[GitHub Integration]]; this section covers only what the admin app calls. M5's integration uses the same endpoints and statuses. Only what the owner does while connecting can differ, and that has its own part of the response (`waiting`, below).
 
@@ -567,7 +567,9 @@ No body. Starts connecting and returns the integration with `status: "waiting"` 
 
 - "As before connecting" is `not_connected`, or `needs_attention` for a reconnect.
 - Network errors, server errors and requests to slow down don't end a wait. The server keeps checking until `expiresAt`.
-- A token that arrives after the wait has ended, or whose account can't be read, is revoked on the service and thrown away, so it never grants access the owner can't see.
+- Mosaic discards a token that arrives after the wait has ended or whose account cannot be read, and attempts to revoke it on the service. If the service times out or refuses, Mosaic logs the failure. The token is never installed.
+
+- If Cancel or Disconnect wins while the initial code request is in flight, the outstanding Connect returns the resulting integration snapshot with 200. It cannot publish the superseded code. A server with no saved credential can run without an encryption key, but Connect returns 502 integration_unavailable until a key is configured. When stored credentials cannot be decrypted with the configured key, startup fails with a configuration error.
 
 Order of checks: Origin `403`, session `401`, `404`, `409`, `502`, then `200`.
 
@@ -601,7 +603,7 @@ No body. Removes Mosaic's access and returns the integration as `not_connected`.
 | No integration has this `id` | `404` | `integration_not_found` |
 
 - Works from any status. It also ends a wait, and clears `needs_attention` and `lastAttempt`.
-- The server asks the service to revoke the credential, waiting up to 10 seconds, then deletes its copy, stops watching and drops the integration's notifications that haven't reached a device yet ([[GitHub Integration]] section 3). The copy is deleted even if the service can't be reached, so Disconnect always disconnects.
+- The server stops the wait, deletes its local credential and drops undelivered notifications before requesting revocation. It waits up to 10 seconds for the service. Local disconnect stands even if the service cannot confirm revocation. A local storage failure returns the usual server error and can be retried.
 - `revoked` is `true` when the service accepted the revoke, or there was no working credential to revoke (`not_connected`, `needs_attention`). It's `false` when the service couldn't be reached in time or refused. Then the admin app tells the owner to remove Mosaic on the service themselves; for GitHub that's `https://github.com/settings/applications`.
 - GitHub emails the owner when a token is revoked ([[GitHub Integration]] section 8), so the admin app's confirmation says so.
 - With nothing connected, it returns `200` with `revoked: true`, so a retry after a lost response is safe. If the lost response said `revoked: false`, the retry can't know that; the case is rare enough that the server doesn't remember it.
